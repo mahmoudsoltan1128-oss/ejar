@@ -49,6 +49,7 @@ interface Listing {
   imageUrl?: string;
   views: number;
   whatsappClicks: number;
+  userId?: string;
   isMine?: boolean;
 }
 
@@ -399,7 +400,6 @@ const CATEGORY_FORM: Record<RealCategory, CategoryFormConfig> = {
   },
 };
 
-
 /**
  * كلمات مرتبطة بالأقسام الجديدة لتحسين البحث.
  * لإضافة كلمة بحث لأي قسم، أضفها هنا فقط.
@@ -453,7 +453,11 @@ function normalizePhone(raw: string): string {
   return "20" + digits;
 }
 
-function mapDbRowToListing(row: Record<string, unknown>): Listing {
+function mapDbRowToListing(
+  row: Record<string, unknown>,
+  currentUserId: string | null
+): Listing {
+  const rowUserId = row.user_id ? String(row.user_id) : undefined;
   return {
     id: Number(row.id),
     title: String(row.title ?? ""),
@@ -471,7 +475,8 @@ function mapDbRowToListing(row: Record<string, unknown>): Listing {
     imageUrl: row.image_url ? String(row.image_url) : undefined,
     views: Number(row.views ?? 1),
     whatsappClicks: Number(row.whatsapp_clicks ?? 0),
-    isMine: true,
+    userId: rowUserId,
+    isMine: Boolean(currentUserId && rowUserId && rowUserId === currentUserId),
   };
 }
 
@@ -484,6 +489,20 @@ const stars = (avg: number) => {
 };
 
 export default function HomePage() {
+  // حالة المستخدم وتسجيل الدخول
+  const [userId, setUserId] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [pendingAction, setPendingAction] = useState<
+    "dashboard" | "add" | null
+  >(null);
+
   const [activeTab, setActiveTab] = useState<"browse" | "dashboard">("browse");
   const [listings, setListings] = useState<Listing[]>([]);
   const [loadError, setLoadError] = useState("");
@@ -537,6 +556,113 @@ export default function HomePage() {
 
   const formCfg = CATEGORY_FORM[newCategory];
   const isPerson = formCfg.kind === "person";
+
+  const openAuthForAction = (action: "dashboard" | "add" | null) => {
+    setPendingAction(action);
+    setAuthError("");
+    setAuthMessage("");
+    setShowAuthModal(true);
+  };
+
+  const handleOpenDashboard = () => {
+    if (!userId) {
+      openAuthForAction("dashboard");
+      return;
+    }
+    setActiveTab("dashboard");
+  };
+
+  const handleOpenAddModal = () => {
+    if (!userId) {
+      openAuthForAction("add");
+      return;
+    }
+    setAddError("");
+    setShowAddModal(true);
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (authLoading) return;
+
+    const cleanEmail = authEmail.trim();
+    if (!cleanEmail || !authPassword.trim()) {
+      setAuthError("اكتب البريد الإلكتروني وكلمة المرور");
+      return;
+    }
+
+    if (authPassword.length < 6) {
+      setAuthError("كلمة المرور يجب ألا تقل عن 6 أحرف");
+      return;
+    }
+
+    setAuthError("");
+    setAuthMessage("");
+    setAuthLoading(true);
+
+    if (authMode === "login") {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
+        password: authPassword,
+      });
+
+      setAuthLoading(false);
+      if (error) {
+        setAuthError("بيانات الدخول غير صحيحة أو الحساب غير موجود");
+        return;
+      }
+
+      const loggedUser = data.user;
+      setUserId(loggedUser?.id ?? null);
+      setUserEmail(loggedUser?.email ?? cleanEmail);
+      setAuthPassword("");
+      setShowAuthModal(false);
+
+      if (pendingAction === "dashboard") {
+        setActiveTab("dashboard");
+      } else if (pendingAction === "add") {
+        setShowAddModal(true);
+      }
+      setPendingAction(null);
+    } else {
+      const { data, error } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password: authPassword,
+      });
+
+      setAuthLoading(false);
+      if (error) {
+        setAuthError("تعذر إنشاء الحساب: " + error.message);
+        return;
+      }
+
+      setAuthPassword("");
+      if (data.session && data.user) {
+        setUserId(data.user.id);
+        setUserEmail(data.user.email ?? cleanEmail);
+        setShowAuthModal(false);
+
+        if (pendingAction === "dashboard") {
+          setActiveTab("dashboard");
+        } else if (pendingAction === "add") {
+          setShowAddModal(true);
+        }
+        setPendingAction(null);
+      } else {
+        setAuthMessage(
+          "تم إنشاء الحساب بنجاح! يمكنك تسجيل الدخول الآن بالبريد وكلمة المرور."
+        );
+        setAuthMode("login");
+      }
+    }
+  };
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    setUserId(null);
+    setUserEmail(null);
+    setActiveTab("browse");
+  };
 
   const handleCategoryChange = (cat: RealCategory) => {
     setNewCategory(cat);
@@ -601,8 +727,18 @@ export default function HomePage() {
   useEffect(() => {
     let active = true;
 
-    async function loadListings() {
+    async function loadInitialData() {
       setLoadingDb(true);
+
+      const { data: sessionData } = await supabase.auth.getSession();
+      const currentUid = sessionData.session?.user?.id ?? null;
+      const currentEmail = sessionData.session?.user?.email ?? null;
+
+      if (active) {
+        setUserId(currentUid);
+        setUserEmail(currentEmail);
+      }
+
       const { data, error } = await supabase
         .from("listings")
         .select("*")
@@ -617,7 +753,9 @@ export default function HomePage() {
       } else if (data && data.length > 0) {
         setLoadError("");
         setListings(
-          data.map((row) => mapDbRowToListing(row as Record<string, unknown>))
+          data.map((row) =>
+            mapDbRowToListing(row as Record<string, unknown>, currentUid)
+          )
         );
         setDbStatus(`متصل بـ Supabase • ${data.length} إعلان محفوظ`);
       } else {
@@ -635,10 +773,29 @@ export default function HomePage() {
       setLoadingDb(false);
     }
 
-    loadListings();
+    loadInitialData();
+
+    const { data: authListener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        if (!active) return;
+        const nextUid = session?.user?.id ?? null;
+        const nextEmail = session?.user?.email ?? null;
+        setUserId(nextUid);
+        setUserEmail(nextEmail);
+        setListings((prev) =>
+          prev.map((item) => ({
+            ...item,
+            isMine: Boolean(
+              nextUid && item.userId && item.userId === nextUid
+            ),
+          }))
+        );
+      }
+    );
 
     return () => {
       active = false;
+      authListener.subscription.unsubscribe();
     };
   }, []);
 
@@ -682,6 +839,11 @@ export default function HomePage() {
 
   const handleCreateListing = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!userId) {
+      openAuthForAction("add");
+      return;
+    }
+
     const hasContent =
       newTitle.trim() ||
       newNotes.trim() ||
@@ -736,6 +898,7 @@ export default function HomePage() {
       image_url: uploadedImageUrl ?? null,
       views: 1,
       whatsapp_clicks: 0,
+      user_id: userId,
     };
 
     const { data, error } = await supabase
@@ -753,7 +916,10 @@ export default function HomePage() {
       return;
     }
 
-    const saved = mapDbRowToListing(data as Record<string, unknown>);
+    const saved = mapDbRowToListing(
+      data as Record<string, unknown>,
+      userId
+    );
     setListings((prev) => [saved, ...prev]);
     setLoadError("");
     setDbStatus("تم حفظ الإعلان في Supabase بنجاح");
@@ -791,7 +957,7 @@ export default function HomePage() {
 
   const toggleAvailability = async (id: number) => {
     const target = listings.find((item) => item.id === id);
-    if (!target) return;
+    if (!target || !target.isMine) return;
     const nextAvailable = !target.available;
 
     setListings((prev) =>
@@ -808,9 +974,11 @@ export default function HomePage() {
 
   const deleteListing = async (id: number) => {
     const target = listings.find((item) => item.id === id);
+    if (!target || !target.isMine) return;
+
     setListings((prev) => prev.filter((item) => item.id !== id));
 
-    if (target?.imageUrl && target.imageUrl.includes("/listing-images/")) {
+    if (target.imageUrl && target.imageUrl.includes("/listing-images/")) {
       const storagePath = target.imageUrl.split("/listing-images/")[1];
       if (storagePath) {
         await supabase.storage.from("listing-images").remove([storagePath]);
@@ -908,7 +1076,9 @@ export default function HomePage() {
   };
 
   const rentCount = listings.filter((i) => groupOf(i.category) === "rent").length;
-  const serviceCount = listings.filter((i) => groupOf(i.category) === "service").length;
+  const serviceCount = listings.filter(
+    (i) => groupOf(i.category) === "service"
+  ).length;
   const countByCat = (k: RealCategory) =>
     listings.filter((i) => i.category === k).length;
 
@@ -927,7 +1097,9 @@ export default function HomePage() {
 
   const rentCats = CATEGORIES.filter((c) => c.group === "rent");
   const serviceCats = CATEGORIES.filter((c) => c.group === "service");
-  const quickCats = rentCats.filter((c) => RENT_QUICK.includes(c.key as RealCategory));
+  const quickCats = rentCats.filter((c) =>
+    RENT_QUICK.includes(c.key as RealCategory)
+  );
   const pickedExtra =
     selectedCategory !== "all" &&
     groupOf(selectedCategory as RealCategory) === "rent" &&
@@ -999,7 +1171,7 @@ export default function HomePage() {
   return (
     <div className="min-h-screen bg-[#FBF9F6] text-[#18221D]">
       <header className="sticky top-0 z-30 border-b border-[#E6E0D6] bg-[#FBF9F6]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -1020,11 +1192,11 @@ export default function HomePage() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setActiveTab("browse")}
-              className={`rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
+              className={`rounded-xl px-3 py-2 text-xs font-bold transition sm:text-sm ${
                 activeTab === "browse"
                   ? "bg-[#E8F3E2] text-[#1B4332]"
                   : "text-[#47554E] hover:bg-[#F3EFE8]"
@@ -1034,8 +1206,8 @@ export default function HomePage() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab("dashboard")}
-              className={`rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
+              onClick={handleOpenDashboard}
+              className={`rounded-xl px-3 py-2 text-xs font-bold transition sm:text-sm ${
                 activeTab === "dashboard"
                   ? "bg-[#E8F3E2] text-[#1B4332]"
                   : "text-[#47554E] hover:bg-[#F3EFE8]"
@@ -1043,9 +1215,29 @@ export default function HomePage() {
             >
               لوحة المُعلِن ({myListings.length})
             </button>
+
+            {userId ? (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                title={userEmail || "تسجيل الخروج"}
+                className="rounded-xl border border-[#D8D1C5] bg-white px-3 py-2 text-xs font-bold text-[#8A3B2B] transition hover:bg-[#FDF6F4] sm:text-sm"
+              >
+                خروج
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openAuthForAction(null)}
+                className="rounded-xl border border-[#1B4332] bg-white px-3 py-2 text-xs font-bold text-[#1B4332] transition hover:bg-[#EEF5EB] sm:text-sm"
+              >
+                دخول المعلنين
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setShowAddModal(true)}
+              onClick={handleOpenAddModal}
               className="rounded-xl bg-[#1B4332] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#143326] sm:text-sm"
             >
               + أضف إعلانك
@@ -1158,7 +1350,12 @@ export default function HomePage() {
                 {(
                   [
                     { k: "rent", label: "تأجير", icon: "🏷️", count: rentCount },
-                    { k: "service", label: "خدمات", icon: "🛠️", count: serviceCount },
+                    {
+                      k: "service",
+                      label: "خدمات",
+                      icon: "🛠️",
+                      count: serviceCount,
+                    },
                   ] as const
                 ).map((m) => (
                   <button
@@ -1295,7 +1492,7 @@ export default function HomePage() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(true)}
+                  onClick={handleOpenAddModal}
                   className="mt-4 rounded-xl bg-[#1B4332] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326]"
                 >
                   + أضف أول إعلان
@@ -1487,11 +1684,14 @@ export default function HomePage() {
               <h1 className="text-2xl font-extrabold text-[#1B4332]">
                 لوحة تحكم المُعلِن
               </h1>
-              <p className="mt-1 text-sm text-[#5A6660]">{dbStatus}</p>
+              <p className="mt-1 text-xs font-semibold text-[#47554E]">
+                الحساب: {userEmail}
+              </p>
+              <p className="mt-0.5 text-sm text-[#5A6660]">{dbStatus}</p>
             </div>
             <button
               type="button"
-              onClick={() => setShowAddModal(true)}
+              onClick={handleOpenAddModal}
               className="rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#143326]"
             >
               + إضافة إعلان جديد
@@ -1526,10 +1726,11 @@ export default function HomePage() {
           {myListings.length === 0 && (
             <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center">
               <p className="text-base font-bold text-[#1B4332]">
-                مفيش إعلانات في لوحتك لسه
+                مفيش إعلانات في حسابك لسه
               </p>
               <p className="mt-1 text-xs text-[#5A6660]">
-                أضف إعلانك الأول وهتتابع هنا المشاهدات ونقرات الواتساب.
+                أضف إعلانك الأول وهتتابع هنا المشاهدات ونقرات الواتساب الخاصة
+                بحسابك فقط.
               </p>
             </div>
           )}
@@ -1611,6 +1812,130 @@ export default function HomePage() {
             })}
           </div>
         </main>
+      )}
+
+      {/* نافذة تسجيل الدخول وإنشاء حساب للمعلنين */}
+      {showAuthModal && (
+        <div
+          onClick={() => {
+            setShowAuthModal(false);
+            setPendingAction(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-extrabold text-[#1B4332]">
+                  {authMode === "login"
+                    ? "تسجيل دخول المُعلِن"
+                    : "إنشاء حساب مُعلِن جديد"}
+                </h3>
+                <p className="mt-0.5 text-xs text-[#5A6660]">
+                  أدِر إعلاناتك وتابع المشاهدات وطلبات التواصل بأمان.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAuthModal(false);
+                  setPendingAction(null);
+                }}
+                className="rounded-lg px-2.5 py-1 text-sm font-bold text-[#5A6660] hover:bg-[#F3EFE8]"
+              >
+                إغلاق
+              </button>
+            </div>
+
+            <div className="mb-4 grid grid-cols-2 gap-2 rounded-xl bg-[#F4F1EA] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("login");
+                  setAuthError("");
+                }}
+                className={`rounded-lg py-2 text-xs font-bold transition ${
+                  authMode === "login"
+                    ? "bg-white text-[#1B4332] shadow-xs"
+                    : "text-[#5A6660]"
+                }`}
+              >
+                تسجيل الدخول
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("signup");
+                  setAuthError("");
+                }}
+                className={`rounded-lg py-2 text-xs font-bold transition ${
+                  authMode === "signup"
+                    ? "bg-white text-[#1B4332] shadow-xs"
+                    : "text-[#5A6660]"
+                }`}
+              >
+                حساب جديد
+              </button>
+            </div>
+
+            <form onSubmit={handleAuthSubmit} className="space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  البريد الإلكتروني
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  className={inputCls}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  كلمة المرور
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="6 أحرف أو أكثر"
+                  className={inputCls}
+                />
+              </div>
+
+              {authMessage && (
+                <p className="rounded-xl bg-[#E6F4EA] p-2.5 text-xs font-bold text-[#1B4332]">
+                  {authMessage}
+                </p>
+              )}
+
+              {authError && (
+                <p className="rounded-xl bg-[#F7ECE8] p-2.5 text-xs font-bold text-[#8A3B2B]">
+                  {authError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
+              >
+                {authLoading
+                  ? "جاري التحقق..."
+                  : authMode === "login"
+                  ? "دخول"
+                  : "إنشاء الحساب"}
+              </button>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* نافذة معاينة تفاصيل الإعلان والصورة */}
@@ -1812,11 +2137,13 @@ export default function HomePage() {
                       ))}
                     </optgroup>
                     <optgroup label="🛠️ خدمات">
-                      {CATEGORIES.filter((c) => c.group === "service").map((c) => (
-                        <option key={c.key} value={c.key}>
-                          {c.label}
-                        </option>
-                      ))}
+                      {CATEGORIES.filter((c) => c.group === "service").map(
+                        (c) => (
+                          <option key={c.key} value={c.key}>
+                            {c.label}
+                          </option>
+                        )
+                      )}
                     </optgroup>
                   </select>
                 </div>
