@@ -14,6 +14,20 @@ type CategoryKey =
   | "education"
   | "legal"
   | "medical"
+  | "appliances"
+  | "construction"
+  | "eventgear"
+  | "medequip"
+  | "sports"
+  | "production"
+  | "office"
+  | "agri"
+  | "kids"
+  | "restaurants"
+  | "marine"
+  | "animals"
+  | "industrial"
+  | "spaces"
   | "services";
 
 type RealCategory = Exclude<CategoryKey, "all">;
@@ -88,6 +102,20 @@ const CATEGORIES: { key: CategoryKey; label: string }[] = [
   { key: "education", label: "خدمات تعليمية (مدرسين)" },
   { key: "legal", label: "خدمات قانونية" },
   { key: "medical", label: "خدمات طبية منزلية" },
+  { key: "appliances", label: "أجهزة منزلية وأثاث" },
+  { key: "construction", label: "معدات بناء ومقاولات" },
+  { key: "eventgear", label: "مستلزمات أفراح ومناسبات" },
+  { key: "medequip", label: "معدات طبية وصحية" },
+  { key: "sports", label: "رياضة وترفيه ورحلات" },
+  { key: "production", label: "كاميرات ومعدات إنتاج" },
+  { key: "office", label: "تعليم ومكاتب وأعمال" },
+  { key: "agri", label: "زراعة وصناعة ولوجستيات" },
+  { key: "kids", label: "مستلزمات أطفال ورضع" },
+  { key: "restaurants", label: "مطاعم وكافيهات وفنادق" },
+  { key: "marine", label: "مراكب وأنشطة بحرية" },
+  { key: "animals", label: "حيوانات ومواشي" },
+  { key: "industrial", label: "طاقة وصناعة متخصصة" },
+  { key: "spaces", label: "مساحات ولوحات إعلانية" },
   { key: "services", label: "خدمات ومعدات" },
 ];
 
@@ -213,6 +241,132 @@ const CATEGORY_FORM: Record<RealCategory, CategoryFormConfig> = {
     titlePlaceholder: "مثال: سيارة سيدان للإيجار اليومي",
     notesPlaceholder: "الموديل، التأمين، مع سائق أو بدون، شروط الاستلام...",
   },
+  appliances: {
+    kind: "item",
+    providerLabel: "اسم المعلن / المحل",
+    providerPlaceholder: "مثال: معرض الأمل للأجهزة",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / يوم", "جنيه / أسبوع", "جنيه / شهر"],
+    titlePlaceholder: "مثال: ثلاجة 16 قدم للإيجار الشهري",
+    notesPlaceholder: "الماركة، الحالة، التوصيل، مبلغ التأمين، مدة الإيجار...",
+  },
+  construction: {
+    kind: "item",
+    providerLabel: "اسم المعلن / الشركة",
+    providerPlaceholder: "مثال: شركة الصعيد للمعدات الثقيلة",
+    areaLabel: "مكان المعدة / نطاق العمل",
+    units: ["جنيه / ساعة", "جنيه / يوم", "جنيه / أسبوع", "جنيه / شهر"],
+    titlePlaceholder: "مثال: حفار هيدروليك للإيجار بالساعة",
+    notesPlaceholder: "الموديل، مع سائق أو بدون، النقل للموقع، الحد الأدنى للتأجير...",
+  },
+  eventgear: {
+    kind: "item",
+    providerLabel: "اسم المعلن / المحل",
+    providerPlaceholder: "مثال: النجمة لتجهيز الأفراح",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / مناسبة", "جنيه / يوم", "جنيه / ساعة"],
+    titlePlaceholder: "مثال: كوشة كاملة مع طاولات وكراسي",
+    notesPlaceholder: "المحتويات، التركيب والفك، التوصيل، العربون...",
+  },
+  medequip: {
+    kind: "item",
+    providerLabel: "اسم المعلن / المركز",
+    providerPlaceholder: "مثال: مركز الشفاء للمستلزمات الطبية",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / يوم", "جنيه / أسبوع", "جنيه / شهر"],
+    titlePlaceholder: "مثال: كرسي متحرك أو جهاز أكسجين للإيجار",
+    notesPlaceholder: "الحالة، التعقيم، التوصيل، مبلغ التأمين، الصيانة...",
+  },
+  sports: {
+    kind: "item",
+    providerLabel: "اسم المعلن / المحل",
+    providerPlaceholder: "مثال: متجر المغامر للرحلات",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / يوم", "جنيه / أسبوع", "جنيه / ساعة"],
+    titlePlaceholder: "مثال: معدات تخييم كاملة لـ 4 أفراد",
+    notesPlaceholder: "المحتويات، الحالة، مبلغ التأمين، التوصيل...",
+  },
+  production: {
+    kind: "item",
+    providerLabel: "اسم المعلن / الاستوديو",
+    providerPlaceholder: "مثال: ستوديو لقطة لتأجير المعدات",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / يوم", "جنيه / ساعة", "جنيه / أسبوع"],
+    titlePlaceholder: "مثال: كاميرا ميرور ليس مع عدسة 24-70",
+    notesPlaceholder: "الموديل، الملحقات، البطاريات، مبلغ التأمين، شروط التسليم...",
+  },
+  office: {
+    kind: "item",
+    providerLabel: "اسم المعلن / الشركة",
+    providerPlaceholder: "مثال: مركز المستقبل للتدريب",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / ساعة", "جنيه / يوم", "جنيه / شهر"],
+    titlePlaceholder: "مثال: قاعة تدريب مجهزة لـ 30 فرد",
+    notesPlaceholder: "السعة، التجهيزات، الإنترنت، التكييف، مواعيد الحجز...",
+  },
+  agri: {
+    kind: "item",
+    providerLabel: "اسم المعلن / الشركة",
+    providerPlaceholder: "مثال: شركة الدلتا للمعدات الزراعية",
+    areaLabel: "مكان المعدة / نطاق العمل",
+    units: ["جنيه / ساعة", "جنيه / يوم", "جنيه / فدان", "جنيه / رحلة"],
+    titlePlaceholder: "مثال: جرار زراعي للإيجار باليوم",
+    notesPlaceholder: "الموديل، مع سائق أو بدون، الملحقات، النقل...",
+  },
+  kids: {
+    kind: "item",
+    providerLabel: "اسم المعلن / المحل",
+    providerPlaceholder: "مثال: بيبي لاند",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / يوم", "جنيه / أسبوع", "جنيه / شهر"],
+    titlePlaceholder: "مثال: عربة أطفال بحالة ممتازة",
+    notesPlaceholder: "العمر المناسب، الحالة، التعقيم، مبلغ التأمين...",
+  },
+  restaurants: {
+    kind: "item",
+    providerLabel: "اسم المعلن / الشركة",
+    providerPlaceholder: "مثال: الشيف للمعدات التجارية",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / يوم", "جنيه / أسبوع", "جنيه / شهر", "جنيه / مناسبة"],
+    titlePlaceholder: "مثال: ماكينة قهوة احترافية للإيجار",
+    notesPlaceholder: "الموديل، التركيب، الصيانة، التوصيل، مدة العقد...",
+  },
+  marine: {
+    kind: "item",
+    providerLabel: "اسم المعلن / المالك",
+    providerPlaceholder: "مثال: مراكب النيل السياحية",
+    areaLabel: "مكان الإبحار / المرسى",
+    units: ["جنيه / ساعة", "جنيه / رحلة", "جنيه / يوم"],
+    titlePlaceholder: "مثال: مركب نيلي لرحلة عائلية",
+    notesPlaceholder: "السعة، مع طاقم أو بدون، المسار، معدات السلامة...",
+  },
+  animals: {
+    kind: "item",
+    providerLabel: "اسم المعلن / المالك",
+    providerPlaceholder: "مثال: إسطبل الفروسية",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / ساعة", "جنيه / يوم", "جنيه / جلسة"],
+    titlePlaceholder: "مثال: خيل لجلسة فروسية مع مدرب",
+    notesPlaceholder: "الغرض المشروع من التأجير، الرعاية، التأمين، شروط الاستلام...",
+  },
+  industrial: {
+    kind: "item",
+    providerLabel: "اسم المعلن / الشركة",
+    providerPlaceholder: "مثال: ورشة الصعيد للحام والتصنيع",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / يوم", "جنيه / أسبوع", "جنيه / شهر"],
+    titlePlaceholder: "مثال: ماكينة لحام صناعية للإيجار",
+    notesPlaceholder: "الموديل، القدرة، الصيانة، الفني المرافق، التأمين...",
+  },
+  spaces: {
+    kind: "item",
+    providerLabel: "اسم المعلن / المالك",
+    providerPlaceholder: "مثال: مساحة النيل للأعمال",
+    areaLabel: "الموقع / الحي",
+    units: ["جنيه / يوم", "جنيه / ساعة", "جنيه / شهر"],
+    titlePlaceholder: "مثال: مساحة عمل مشتركة أو لوحة إعلانية على طريق رئيسي",
+    notesPlaceholder: "المساحة، الموقع، الإنترنت، مدة التعاقد، التفاصيل الفنية...",
+  },
   services: {
     kind: "item",
     providerLabel: "اسم المعلن",
@@ -222,6 +376,34 @@ const CATEGORY_FORM: Record<RealCategory, CategoryFormConfig> = {
     titlePlaceholder: "مثال: معدات إضاءة وصوت للإيجار",
     notesPlaceholder: "مواصفات المعدات، التوصيل، شروط الإيجار...",
   },
+};
+
+
+/**
+ * كلمات مرتبطة بالأقسام الجديدة لتحسين البحث.
+ * لإضافة كلمة بحث لأي قسم، أضفها هنا فقط.
+ */
+const CATEGORY_HINTS: Partial<Record<RealCategory, string>> = {
+  appliances: "ثلاجة تلاجة غسالة تكييف مكيف شاشة تلفزيون لابتوب كمبيوتر اثاث أثاث انتريه فريزر مكنسة",
+  construction: "حفار لودر ونش كرين رافعة خلاطة خرسانة سقالة مولد كمبروسر ضاغط معدات بناء",
+  eventgear: "كوشة فرح عرس ترابيزة كراسي خيمة صوان دي جي سماعات إضاءة بروجكتور فوتو بوث زينة ديكور",
+  medequip: "كرسي متحرك سرير طبي اكسجين أكسجين تنفس صناعي جهاز ضغط علاج طبيعي مرتبة مسنين",
+  sports: "جيم لياقة كورة تنس بادل تخييم كامب غطس سباحة العاب ألعاب رحلات",
+  production: "كاميرا عدسة لينس درون دورن ميكروفون استوديو تسجيل اضاءة سينما",
+  office: "لابتوب بروجكتور مكتب قاعة تدريب اجتماعات معمل",
+  agri: "جرار تراكتور ري طلمبة حصاد رافعة شوكية فوركليفت شاحنة تلاجة مبردة نقل",
+  kids: "عربة طفل سرير طفل كرسي سيارة كرسي طعام رضيع بيبي",
+  restaurants: "مطعم كافيه قهوة ماكينة بوفيه فندق ضيافة ثلاجة تجارية",
+  marine: "مركب نيلي لانش يخت قارب فلوكة بحري",
+  animals: "مواشي بقر جاموس خيل حصان فروسية علف",
+  industrial: "طاقة شمسية سولار طباعة مصنع خط انتاج ورشة لحام تصنيع",
+  spaces: "اعلان إعلان لوحة اعلانية تخزين كوورك مساحة عمل استوديو قاعة معارض",
+};
+
+const matchesCategoryHints = (cat: RealCategory, q: string) => {
+  if (q.length < 2) return false;
+  const words = (CATEGORY_HINTS[cat] || "").split(/\s+/).filter(Boolean);
+  return words.some((w) => q.includes(w) || (q.length >= 3 && w.includes(q)));
 };
 
 const EXPERIENCE_OPTIONS = [
@@ -734,7 +916,8 @@ export default function HomePage() {
       (q.includes("علاج طبيعي") && item.category === "medical") ||
       (q.includes("تحاليل") && item.category === "medical") ||
       (q.includes("قاعة") && item.category === "events") ||
-      (q.includes("شقة") && item.category === "realestate");
+      (q.includes("شقة") && item.category === "realestate") ||
+      matchesCategoryHints(item.category, q);
 
     return matchesCategory && matchesGov && matchesAvailable && matchesQuery;
   });
