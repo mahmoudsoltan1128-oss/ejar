@@ -37,6 +37,15 @@ interface Listing {
   isMine?: boolean;
 }
 
+interface Review {
+  id: number;
+  listing_id: number;
+  rating: number;
+  comment: string | null;
+  reviewer: string | null;
+  created_at?: string;
+}
+
 const EGYPT_GOVERNORATES = [
   "أسيوط",
   "القاهرة",
@@ -416,6 +425,14 @@ function mapDbRowToListing(row: Record<string, unknown>): Listing {
   };
 }
 
+const hasPrice = (item: Listing) =>
+  Boolean(item.price) && item.price !== "حسب الاتفاق";
+
+const stars = (avg: number) => {
+  const full = Math.round(avg);
+  return "★".repeat(full) + "☆".repeat(5 - full);
+};
+
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<"browse" | "dashboard">("browse");
   const [listings, setListings] = useState<Listing[]>(INITIAL_LISTINGS);
@@ -446,6 +463,15 @@ export default function HomePage() {
   const [newSpecialty, setNewSpecialty] = useState("");
   const [newExperience, setNewExperience] = useState("");
   const [newModes, setNewModes] = useState<string[]>([]);
+
+  // التقييمات
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewTarget, setReviewTarget] = useState<Listing | null>(null);
+  const [reviewRating, setReviewRating] = useState(0);
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewName, setReviewName] = useState("");
+  const [reviewMsg, setReviewMsg] = useState("");
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
 
   const formCfg = CATEGORY_FORM[newCategory];
   const isPerson = formCfg.kind === "person";
@@ -494,6 +520,12 @@ export default function HomePage() {
         setListings(INITIAL_LISTINGS);
         setDbStatus("متصل بـ Supabase • أضف أول إعلان لحفظه في السحابة");
       }
+
+      const { data: revData } = await supabase
+        .from("reviews")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (active && revData) setReviews(revData as Review[]);
 
       setLoadingDb(false);
     }
@@ -561,6 +593,7 @@ export default function HomePage() {
     const finalTitle = buildTitle();
     const finalArea = newArea.trim() || "وسط البلد";
     const finalPrice = newPrice.trim() || "حسب الاتفاق";
+    const finalUnit = newPrice.trim() ? newUnit : "";
     const finalPhone = newPhone.trim() || "201000000000";
     const finalProvider = newProvider.trim() || "حسابك على إيجار";
     const finalHighlight =
@@ -573,7 +606,7 @@ export default function HomePage() {
       governorate: newGov,
       area: finalArea,
       price: finalPrice,
-      unit: newUnit,
+      unit: finalUnit,
       verified: true,
       available: true,
       provider: finalProvider,
@@ -598,7 +631,7 @@ export default function HomePage() {
         governorate: newGov,
         area: finalArea,
         price: finalPrice,
-        unit: newUnit,
+        unit: finalUnit,
         verified: true,
         available: true,
         provider: finalProvider,
@@ -669,6 +702,79 @@ export default function HomePage() {
       .from("listings")
       .update({ whatsapp_clicks: nextClicks })
       .eq("id", id);
+  };
+
+  const statsFor = (id: number) => {
+    const r = reviews.filter((x) => x.listing_id === id);
+    const count = r.length;
+    const avg = count ? r.reduce((sum, x) => sum + x.rating, 0) / count : 0;
+    return { count, avg };
+  };
+
+  const openReview = (item: Listing) => {
+    setReviewTarget(item);
+    setReviewRating(0);
+    setReviewComment("");
+    setReviewName("");
+    setReviewMsg("");
+  };
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewTarget || reviewSubmitting) return;
+    if (reviewRating < 1) {
+      setReviewMsg("اختر عدد النجوم أولاً");
+      return;
+    }
+
+    // تقييم واحد لكل متصفح (حماية بسيطة)
+    try {
+      const done: number[] = JSON.parse(
+        localStorage.getItem("ejar_reviewed") || "[]"
+      );
+      if (done.includes(reviewTarget.id)) {
+        setReviewMsg("لقد قمت بتقييم هذا الإعلان من قبل");
+        return;
+      }
+    } catch {}
+
+    setReviewSubmitting(true);
+    const payload = {
+      listing_id: reviewTarget.id,
+      rating: reviewRating,
+      comment: reviewComment.trim(),
+      reviewer: reviewName.trim() || "زائر",
+    };
+
+    const { data, error } = await supabase
+      .from("reviews")
+      .insert(payload)
+      .select()
+      .single();
+
+    const saved: Review =
+      error || !data
+        ? { id: Date.now(), ...payload }
+        : (data as Review);
+    setReviews((prev) => [saved, ...prev]);
+
+    try {
+      const done: number[] = JSON.parse(
+        localStorage.getItem("ejar_reviewed") || "[]"
+      );
+      localStorage.setItem(
+        "ejar_reviewed",
+        JSON.stringify([...done, reviewTarget.id])
+      );
+    } catch {}
+
+    setReviewSubmitting(false);
+    setReviewTarget(null);
+    setDbStatus(
+      error
+        ? "تم التقييم محلياً — راجع جدول reviews في Supabase"
+        : "تم حفظ التقييم، شكراً لك"
+    );
   };
 
   const filteredListings = listings.filter((item) => {
@@ -967,6 +1073,29 @@ export default function HomePage() {
                           {item.governorate} • {item.area}
                         </p>
 
+                        {(() => {
+                          const st = statsFor(item.id);
+                          return (
+                            <div className="mt-2 flex items-center gap-2 text-xs">
+                              <span className="tracking-wide text-[#C9A227]">
+                                {stars(st.avg)}
+                              </span>
+                              <span className="font-bold text-[#384740]">
+                                {st.count > 0
+                                  ? `${st.avg.toFixed(1)} (${st.count})`
+                                  : "لا توجد تقييمات"}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => openReview(item)}
+                                className="mr-auto rounded-lg border border-[#D8D1C5] px-2.5 py-0.5 font-bold text-[#1B4332] hover:bg-[#EEF5EB]"
+                              >
+                                قيّم
+                              </button>
+                            </div>
+                          );
+                        })()}
+
                         <p className="mt-3 rounded-xl bg-[#FBF9F6] p-2.5 text-xs leading-relaxed text-[#384740]">
                           {item.highlight}
                         </p>
@@ -975,12 +1104,20 @@ export default function HomePage() {
                       <div className="mt-5 border-t border-[#F0ECE4] pt-4">
                         <div className="mb-3 flex items-baseline justify-between">
                           <div>
-                            <span className="text-lg font-extrabold text-[#1B4332]">
-                              {item.price}
-                            </span>{" "}
-                            <span className="text-xs font-semibold text-[#5A6660]">
-                              {item.unit}
-                            </span>
+                            {hasPrice(item) ? (
+                              <>
+                                <span className="text-lg font-extrabold text-[#1B4332]">
+                                  {item.price}
+                                </span>{" "}
+                                <span className="text-xs font-semibold text-[#5A6660]">
+                                  {item.unit}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-sm font-extrabold text-[#1B4332]">
+                                السعر عند التواصل
+                              </span>
+                            )}
                           </div>
                           <span className="text-xs font-semibold text-[#47554E]">
                             {item.provider} {item.verified ? "✓" : ""}
@@ -1078,7 +1215,15 @@ export default function HomePage() {
                       {item.title}
                     </h3>
                     <p className="text-xs font-semibold text-[#47554E]">
-                      السعر: {item.price} {item.unit} • المشاهدات: {item.views} •
+                      السعر:{" "}
+                      {hasPrice(item)
+                        ? `${item.price} ${item.unit}`
+                        : "عند التواصل"}{" "}
+                      • التقييم:{" "}
+                      {statsFor(item.id).count > 0
+                        ? `${statsFor(item.id).avg.toFixed(1)} (${statsFor(item.id).count})`
+                        : "-"}{" "}
+                      • المشاهدات: {item.views} •
                       طلبات واتساب: {item.whatsappClicks}
                     </p>
                   </div>
@@ -1261,35 +1406,42 @@ export default function HomePage() {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-bold text-[#384740]">
-                    السعر (جنيه)
+                    السعر (جنيه) — اختياري
                   </label>
                   <input
                     type="text"
                     inputMode="numeric"
                     value={newPrice}
                     onChange={(e) => setNewPrice(e.target.value)}
-                    placeholder="مثلاً: 200"
+                    placeholder="اتركه فارغاً لو تفضل الاتفاق"
                     className={inputCls}
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-bold text-[#384740]">
-                  وحدة السعر
-                </label>
-                <select
-                  value={newUnit}
-                  onChange={(e) => setNewUnit(e.target.value)}
-                  className={`${inputCls} font-semibold`}
-                >
-                  {formCfg.units.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {newPrice.trim() ? (
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#384740]">
+                    وحدة السعر
+                  </label>
+                  <select
+                    value={newUnit}
+                    onChange={(e) => setNewUnit(e.target.value)}
+                    className={`${inputCls} font-semibold`}
+                  >
+                    {formCfg.units.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <p className="rounded-xl bg-[#FBF9F6] p-2.5 text-xs text-[#5A6660]">
+                  السعر اختياري: لو سبته فاضي هيظهر في إعلانك «السعر عند
+                  التواصل».
+                </p>
+              )}
 
               <div>
                 <label className="mb-1 block text-xs font-bold text-[#384740]">
@@ -1352,6 +1504,109 @@ export default function HomePage() {
                 {submitting ? "جاري الحفظ..." : "نشر الإعلان الآن"}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {reviewTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-extrabold text-[#1B4332]">
+                  قيّم الخدمة
+                </h3>
+                <p className="mt-1 text-xs text-[#5A6660]">
+                  {reviewTarget.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewTarget(null)}
+                className="rounded-lg px-2.5 py-1 text-sm font-bold text-[#5A6660] hover:bg-[#F3EFE8]"
+              >
+                إغلاق
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitReview} className="space-y-3">
+              <div className="flex items-center justify-center gap-1">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setReviewRating(n)}
+                    className={`text-3xl transition ${
+                      n <= reviewRating ? "text-[#C9A227]" : "text-[#D8D1C5]"
+                    }`}
+                    aria-label={`${n} نجوم`}
+                  >
+                    ★
+                  </button>
+                ))}
+              </div>
+
+              <input
+                type="text"
+                value={reviewName}
+                onChange={(e) => setReviewName(e.target.value)}
+                placeholder="اسمك (اختياري)"
+                className={inputCls}
+              />
+              <textarea
+                rows={3}
+                value={reviewComment}
+                onChange={(e) => setReviewComment(e.target.value)}
+                placeholder="اكتب رأيك في الخدمة (اختياري)"
+                className={inputCls}
+              />
+
+              {reviewMsg && (
+                <p className="text-xs font-bold text-[#8A3B2B]">{reviewMsg}</p>
+              )}
+
+              <button
+                type="submit"
+                disabled={reviewSubmitting}
+                className="w-full rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
+              >
+                {reviewSubmitting ? "جاري الحفظ..." : "إرسال التقييم"}
+              </button>
+            </form>
+
+            {reviews.filter((r) => r.listing_id === reviewTarget.id).length >
+              0 && (
+              <div className="mt-5 border-t border-[#F0ECE4] pt-4">
+                <p className="mb-2 text-xs font-bold text-[#384740]">
+                  آراء سابقة
+                </p>
+                <div className="space-y-2">
+                  {reviews
+                    .filter((r) => r.listing_id === reviewTarget.id)
+                    .slice(0, 5)
+                    .map((r) => (
+                      <div
+                        key={r.id}
+                        className="rounded-xl bg-[#FBF9F6] p-2.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-[#18221D]">
+                            {r.reviewer || "زائر"}
+                          </span>
+                          <span className="text-[#C9A227]">
+                            {stars(r.rating)}
+                          </span>
+                        </div>
+                        {r.comment && (
+                          <p className="mt-1 leading-relaxed text-[#384740]">
+                            {r.comment}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
