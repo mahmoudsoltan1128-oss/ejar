@@ -242,6 +242,14 @@ const SUGGESTIONS = [
   "سباك شاطر قريب مني حالاً",
 ];
 
+function normalizePhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("20")) return digits;
+  if (digits.startsWith("0")) return "20" + digits.slice(1);
+  return "20" + digits;
+}
+
 function mapDbRowToListing(row: Record<string, unknown>): Listing {
   return {
     id: Number(row.id),
@@ -288,6 +296,9 @@ export default function HomePage() {
   const [selectedCategory, setSelectedCategory] = useState<CategoryKey>("all");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
 
+  // نافذة معاينة تفاصيل الإعلان
+  const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
+
   const [showAddModal, setShowAddModal] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newCategory, setNewCategory] = useState<RealCategory>("realestate");
@@ -295,7 +306,7 @@ export default function HomePage() {
   const [newArea, setNewArea] = useState("");
   const [newPrice, setNewPrice] = useState("");
   const [newUnit, setNewUnit] = useState(CATEGORY_FORM.realestate.units[0]);
-  const [newPhone, setNewPhone] = useState("20");
+  const [newPhone, setNewPhone] = useState("");
   const [newNotes, setNewNotes] = useState("");
   const [aiDraft, setAiDraft] = useState("");
 
@@ -472,9 +483,9 @@ export default function HomePage() {
       newProvider.trim();
     if (!hasContent || submitting) return;
 
-    const cleanPhone = newPhone.replace(/[\s+\-]/g, "");
-    if (!/^20\d{10}$/.test(cleanPhone)) {
-      setAddError("اكتب رقم واتساب صحيح بالصيغة الدولية، مثل 201001234567");
+    const cleanDigits = newPhone.replace(/\D/g, "");
+    if (cleanDigits.length < 10) {
+      setAddError("اكتب رقم موبايل صحيح، مثل 01012345678");
       return;
     }
 
@@ -498,7 +509,7 @@ export default function HomePage() {
     const finalArea = newArea.trim() || "وسط البلد";
     const finalPrice = newPrice.trim() || "حسب الاتفاق";
     const finalUnit = newPrice.trim() ? newUnit : "";
-    const finalPhone = cleanPhone;
+    const finalPhone = cleanDigits;
     const finalProvider = newProvider.trim() || "حسابك على إيجار";
     const finalHighlight =
       aiDraft || buildHighlight() || "إعلان جديد مضاف حديثاً • تواصل مباشر";
@@ -543,6 +554,7 @@ export default function HomePage() {
 
     setNewTitle("");
     setNewPrice("");
+    setNewPhone("");
     setNewNotes("");
     setAiDraft("");
     setNewProvider("");
@@ -554,6 +566,21 @@ export default function HomePage() {
     setSubmitting(false);
     setShowAddModal(false);
     setActiveTab("dashboard");
+  };
+
+  const openListingDetails = async (item: Listing) => {
+    const nextViews = item.views + 1;
+    const updatedItem = { ...item, views: nextViews };
+    setSelectedListing(updatedItem);
+
+    setListings((prev) =>
+      prev.map((x) => (x.id === item.id ? updatedItem : x))
+    );
+
+    await supabase
+      .from("listings")
+      .update({ views: nextViews })
+      .eq("id", item.id);
   };
 
   const toggleAvailability = async (id: number) => {
@@ -970,20 +997,29 @@ export default function HomePage() {
                 {filteredListings.map((item) => {
                   const personCard =
                     CATEGORY_FORM[item.category]?.kind === "person";
+                  const waPhone = normalizePhone(item.phone);
+
                   return (
                     <article
                       key={item.id}
-                      className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#E6E0D6] bg-white transition hover:border-[#BFD4C5]"
+                      className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#E6E0D6] bg-white transition hover:border-[#BFD4C5] hover:shadow-sm"
                     >
                       <div>
                         {item.imageUrl && (
-                          <div className="h-44 w-full overflow-hidden border-b border-[#EFEAE0] bg-[#F4F1EA]">
+                          <button
+                            type="button"
+                            onClick={() => openListingDetails(item)}
+                            className="group relative block h-44 w-full overflow-hidden border-b border-[#EFEAE0] bg-[#F4F1EA] text-right"
+                          >
                             <img
                               src={item.imageUrl}
                               alt={item.title}
-                              className="h-full w-full object-cover"
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                             />
-                          </div>
+                            <span className="absolute bottom-2 left-2 rounded-lg bg-black/65 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
+                              اضغط للتفاصيل والصورة
+                            </span>
+                          </button>
                         )}
 
                         <div className="p-5 pb-0">
@@ -1008,9 +1044,13 @@ export default function HomePage() {
                             </span>
                           </div>
 
-                          <h2 className="text-base font-extrabold leading-snug text-[#18221D]">
+                          <button
+                            type="button"
+                            onClick={() => openListingDetails(item)}
+                            className="text-right text-base font-extrabold leading-snug text-[#18221D] transition hover:text-[#1B4332] hover:underline"
+                          >
                             {item.title}
-                          </h2>
+                          </button>
 
                           <p className="mt-2 text-xs font-medium text-[#5A6660]">
                             {item.governorate} • {item.area}
@@ -1039,9 +1079,15 @@ export default function HomePage() {
                             );
                           })()}
 
-                          <p className="mt-3 rounded-xl bg-[#FBF9F6] p-2.5 text-xs leading-relaxed text-[#384740]">
-                            {item.highlight}
-                          </p>
+                          <div
+                            onClick={() => openListingDetails(item)}
+                            className="mt-3 cursor-pointer rounded-xl bg-[#FBF9F6] p-2.5 text-xs leading-relaxed text-[#384740] transition hover:bg-[#F3EFE8]"
+                          >
+                            <p className="line-clamp-2">{item.highlight}</p>
+                            <span className="mt-1 inline-block font-bold text-[#1B4332]">
+                              عرض التفاصيل كاملة ←
+                            </span>
+                          </div>
                         </div>
                       </div>
 
@@ -1068,27 +1114,37 @@ export default function HomePage() {
                           </span>
                         </div>
 
-                        {item.phone && (
-                          <div className="flex items-center gap-2">
-                            <a
-                              href={`https://wa.me/${item.phone}?text=${encodeURIComponent(
-                                `مرحباً، أستفسر عن إعلان: ${item.title} على منصة إيجار`
-                              )}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={() => handleWhatsappClick(item.id)}
-                              className="flex-1 rounded-xl bg-[#1B4332] px-3 py-2 text-center text-xs font-bold text-white transition hover:bg-[#143326]"
-                            >
-                              تواصل واتساب
-                            </a>
-                            <a
-                              href={`tel:+${item.phone}`}
-                              className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-3 py-2 text-xs font-bold text-[#18221D] transition hover:bg-[#F0ECE4]"
-                            >
-                              اتصال
-                            </a>
-                          </div>
-                        )}
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openListingDetails(item)}
+                            className="rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-3 py-2 text-xs font-bold text-[#1B4332] transition hover:bg-[#DFEDE0]"
+                          >
+                            التفاصيل
+                          </button>
+
+                          {waPhone && (
+                            <>
+                              <a
+                                href={`https://wa.me/${waPhone}?text=${encodeURIComponent(
+                                  `مرحباً، أستفسر عن إعلان: ${item.title} على منصة إيجار`
+                                )}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => handleWhatsappClick(item.id)}
+                                className="flex-1 rounded-xl bg-[#1B4332] px-3 py-2 text-center text-xs font-bold text-white transition hover:bg-[#143326]"
+                              >
+                                واتساب
+                              </a>
+                              <a
+                                href={`tel:+${waPhone}`}
+                                className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-3 py-2 text-xs font-bold text-[#18221D] transition hover:bg-[#F0ECE4]"
+                              >
+                                اتصال
+                              </a>
+                            </>
+                          )}
+                        </div>
                       </div>
                     </article>
                   );
@@ -1228,6 +1284,165 @@ export default function HomePage() {
             })}
           </div>
         </main>
+      )}
+
+      {/* نافذة معاينة تفاصيل الإعلان والصورة */}
+      {selectedListing && (
+        <div
+          onClick={() => setSelectedListing(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white shadow-2xl"
+          >
+            {selectedListing.imageUrl && (
+              <div className="relative bg-[#111815]">
+                <img
+                  src={selectedListing.imageUrl}
+                  alt={selectedListing.title}
+                  className="max-h-[60vh] w-full object-contain"
+                />
+                <button
+                  type="button"
+                  onClick={() => setSelectedListing(null)}
+                  className="absolute top-3 left-3 rounded-xl bg-black/70 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-black"
+                >
+                  ✕ إغلاق
+                </button>
+              </div>
+            )}
+
+            <div className="p-6">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-lg bg-[#EEF5EB] px-3 py-1 text-xs font-bold text-[#1B4332]">
+                    {selectedListing.categoryLabel}
+                  </span>
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-bold ${
+                      selectedListing.available
+                        ? "bg-[#E6F4EA] text-[#1B4332]"
+                        : "bg-[#F7ECE8] text-[#8A3B2B]"
+                    }`}
+                  >
+                    {selectedListing.available
+                      ? CATEGORY_FORM[selectedListing.category]?.kind ===
+                        "person"
+                        ? "متاح للحجز"
+                        : "متاح الآن"
+                      : CATEGORY_FORM[selectedListing.category]?.kind ===
+                        "person"
+                      ? "غير متاح حالياً"
+                      : "مؤجر حالياً"}
+                  </span>
+                </div>
+
+                {!selectedListing.imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedListing(null)}
+                    className="rounded-lg px-2.5 py-1 text-sm font-bold text-[#5A6660] hover:bg-[#F3EFE8]"
+                  >
+                    ✕ إغلاق
+                  </button>
+                )}
+              </div>
+
+              <h2 className="text-xl font-extrabold leading-snug text-[#18221D] sm:text-2xl">
+                {selectedListing.title}
+              </h2>
+
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-[#5A6660]">
+                <span>
+                  📍 {selectedListing.governorate} • {selectedListing.area}
+                </span>
+                <span>
+                  👤 {selectedListing.provider}{" "}
+                  {selectedListing.verified ? "✓" : ""}
+                </span>
+              </div>
+
+              {(() => {
+                const st = statsFor(selectedListing.id);
+                return (
+                  <div className="mt-3 flex items-center gap-2 text-xs">
+                    <span className="text-sm tracking-wide text-[#C9A227]">
+                      {stars(st.avg)}
+                    </span>
+                    <span className="font-bold text-[#384740]">
+                      {st.count > 0
+                        ? `${st.avg.toFixed(1)} (${st.count} تقييم)`
+                        : "لا توجد تقييمات بعد"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openReview(selectedListing)}
+                      className="mr-auto rounded-lg border border-[#D8D1C5] px-3 py-1 font-bold text-[#1B4332] hover:bg-[#EEF5EB]"
+                    >
+                      أضف تقييمك
+                    </button>
+                  </div>
+                );
+              })()}
+
+              <div className="mt-4 rounded-2xl border border-[#EFEAE0] bg-[#FBF9F6] p-4">
+                <p className="mb-1.5 text-xs font-extrabold text-[#1B4332]">
+                  التفاصيل والنبذة الكاملة:
+                </p>
+                <p className="whitespace-pre-line text-sm leading-relaxed text-[#23382E]">
+                  {selectedListing.highlight}
+                </p>
+              </div>
+
+              <div className="mt-5 flex flex-col justify-between gap-3 border-t border-[#F0ECE4] pt-4 sm:flex-row sm:items-center">
+                <div>
+                  <span className="block text-[11px] font-bold text-[#5A6660]">
+                    السعر
+                  </span>
+                  {hasPrice(selectedListing) ? (
+                    <>
+                      <span className="text-2xl font-extrabold text-[#1B4332]">
+                        {selectedListing.price}
+                      </span>{" "}
+                      <span className="text-xs font-semibold text-[#5A6660]">
+                        {selectedListing.unit}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-base font-extrabold text-[#1B4332]">
+                      السعر عند التواصل
+                    </span>
+                  )}
+                </div>
+
+                {normalizePhone(selectedListing.phone) && (
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={`https://wa.me/${normalizePhone(
+                        selectedListing.phone
+                      )}?text=${encodeURIComponent(
+                        `مرحباً، أستفسر عن إعلان: ${selectedListing.title} على منصة إيجار`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => handleWhatsappClick(selectedListing.id)}
+                      className="rounded-xl bg-[#1B4332] px-5 py-2.5 text-center text-xs font-bold text-white transition hover:bg-[#143326] sm:text-sm"
+                    >
+                      تواصل واتساب
+                    </a>
+                    <a
+                      href={`tel:+${normalizePhone(selectedListing.phone)}`}
+                      className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-4 py-2.5 text-xs font-bold text-[#18221D] transition hover:bg-[#F0ECE4] sm:text-sm"
+                    >
+                      اتصال مباشر
+                    </a>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {showAddModal && (
@@ -1415,13 +1630,14 @@ export default function HomePage() {
 
               <div>
                 <label className="mb-1 block text-xs font-bold text-[#384740]">
-                  رقم الواتساب للتواصل (بصيغة دولية مثل 2010...)
+                  رقم الواتساب / الموبايل
                 </label>
                 <input
-                  type="text"
+                  type="tel"
                   inputMode="numeric"
                   value={newPhone}
                   onChange={(e) => setNewPhone(e.target.value)}
+                  placeholder="مثال: 01012345678"
                   className={inputCls}
                 />
               </div>
