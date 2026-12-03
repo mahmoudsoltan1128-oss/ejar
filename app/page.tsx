@@ -541,13 +541,15 @@ export default function HomePage() {
   const buildTitle = () => {
     if (newTitle.trim()) return newTitle.trim();
     const place = newArea.trim() || newGov;
+    const clip = (t: string) => (t.length > 60 ? `${t.slice(0, 60).trim()}…` : t);
     if (isPerson) {
-      const base = [newSpecialty.trim(), newProvider.trim()]
-        .filter(Boolean)
-        .join(" - ");
-      return base ? `${base} - ${place}` : `${newNotes.trim()} - ${place}`;
+      // الاسم بيظهر في سطر مقدم الخدمة داخل الكارت، فمش بنكرره في العنوان
+      const base = newSpecialty.trim() || newProvider.trim();
+      return base
+        ? `${base} - ${place}`
+        : `${clip(newNotes.trim())} - ${place}`;
     }
-    return `${newNotes.trim() || newProvider.trim()} - ${place}`;
+    return `${clip(newNotes.trim()) || newProvider.trim()} - ${place}`;
   };
 
   // يبني سطر المميزات من الحقول المختارة
@@ -954,9 +956,9 @@ export default function HomePage() {
                       setSelectedCategory("all");
                       setOnlyAvailable(false);
                     }}
-                    className="w-full rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326]"
+                    className="w-full rounded-xl border border-[#1B4332] bg-white px-4 py-2.5 text-sm font-bold text-[#1B4332] transition hover:bg-[#EEF5EB]"
                   >
-                    عرض الكل
+                    مسح الفلاتر
                   </button>
                 </div>
               </div>
