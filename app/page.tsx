@@ -32,6 +32,7 @@ interface Listing {
   provider: string;
   phone: string;
   highlight: string;
+  imageUrl?: string;
   views: number;
   whatsappClicks: number;
   isMine?: boolean;
@@ -92,7 +93,7 @@ const CATEGORIES: { key: CategoryKey; label: string }[] = [
 
 /* ------------------------------------------------------------------
    إعدادات نموذج الإضافة لكل قسم
-   kind = "person": مقدم خدمة (مدرس / مصور / فني / محامي)
+   kind = "person": مقدم خدمة (مدرس / مصور / فني / محامي / طبيب)
    kind = "item":   شيء للإيجار (شقة / قاعة / سيارة ...)
 ------------------------------------------------------------------- */
 interface CategoryFormConfig {
@@ -261,6 +262,7 @@ function mapDbRowToListing(row: Record<string, unknown>): Listing {
     provider: String(row.provider ?? "معلن على إيجار"),
     phone: String(row.phone ?? ""),
     highlight: String(row.highlight ?? ""),
+    imageUrl: row.image_url ? String(row.image_url) : undefined,
     views: Number(row.views ?? 1),
     whatsappClicks: Number(row.whatsapp_clicks ?? 0),
     isMine: true,
@@ -302,6 +304,10 @@ export default function HomePage() {
   const [newNotes, setNewNotes] = useState("");
   const [aiDraft, setAiDraft] = useState("");
 
+  // رفع الصورة ومعاينتها
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string>("");
+
   // حقول مقدمي الخدمات
   const [newProvider, setNewProvider] = useState("");
   const [newSpecialty, setNewSpecialty] = useState("");
@@ -334,6 +340,51 @@ export default function HomePage() {
       prev.includes(mode) ? prev.filter((m) => m !== mode) : [...prev, mode]
     );
   };
+
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    if (!file) {
+      setImageFile(null);
+      setImagePreview("");
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setAddError("حجم الصورة كبير، اختر صورة أقل من 5 ميجابايت");
+      return;
+    }
+
+    setAddError("");
+    setImageFile(file);
+    setImagePreview(URL.createObjectURL(file));
+  };
+
+  async function uploadListingImage(
+    file: File
+  ): Promise<{ url?: string; error?: string }> {
+    const fileExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
+    const fileName = `${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2, 8)}.${fileExt}`;
+    const filePath = `public/${fileName}`;
+
+    const { error } = await supabase.storage
+      .from("listing-images")
+      .upload(filePath, file, {
+        cacheControl: "3600",
+        upsert: false,
+      });
+
+    if (error) {
+      return { error: error.message };
+    }
+
+    const { data } = supabase.storage
+      .from("listing-images")
+      .getPublicUrl(filePath);
+
+    return { url: data?.publicUrl };
+  }
 
   useEffect(() => {
     let active = true;
@@ -383,9 +434,9 @@ export default function HomePage() {
   const buildTitle = () => {
     if (newTitle.trim()) return newTitle.trim();
     const place = newArea.trim() || newGov;
-    const clip = (t: string) => (t.length > 60 ? `${t.slice(0, 60).trim()}…` : t);
+    const clip = (t: string) =>
+      t.length > 60 ? `${t.slice(0, 60).trim()}…` : t;
     if (isPerson) {
-      // الاسم بيظهر في سطر مقدم الخدمة داخل الكارت، فمش بنكرره في العنوان
       const base = newSpecialty.trim() || newProvider.trim();
       return base
         ? `${base} - ${place}`
@@ -409,10 +460,7 @@ export default function HomePage() {
     const title = buildTitle().replace(/^ - /, "") || "إعلان مميز";
     setNewTitle(title);
 
-    const priceText = newPrice
-      ? `${newPrice} ${newUnit}`
-      : "حسب الاتفاق";
-
+    const priceText = newPrice ? `${newPrice} ${newUnit}` : "حسب الاتفاق";
     const details = buildHighlight();
 
     setAiDraft(
@@ -439,6 +487,18 @@ export default function HomePage() {
 
     setAddError("");
     setSubmitting(true);
+
+    let uploadedImageUrl: string | undefined;
+    if (imageFile) {
+      const uploadRes = await uploadListingImage(imageFile);
+      if (uploadRes.error) {
+        setAddError("تعذر رفع الصورة: " + uploadRes.error);
+        setSubmitting(false);
+        return;
+      }
+      uploadedImageUrl = uploadRes.url;
+    }
+
     const catObj =
       CATEGORIES.find((c) => c.key === newCategory) || CATEGORIES[1];
     const finalTitle = buildTitle();
@@ -463,6 +523,7 @@ export default function HomePage() {
       provider: finalProvider,
       phone: finalPhone,
       highlight: finalHighlight,
+      image_url: uploadedImageUrl ?? null,
       views: 1,
       whatsapp_clicks: 0,
     };
@@ -495,6 +556,8 @@ export default function HomePage() {
     setNewSpecialty("");
     setNewExperience("");
     setNewModes([]);
+    setImageFile(null);
+    setImagePreview("");
     setSubmitting(false);
     setShowAddModal(false);
     setActiveTab("dashboard");
@@ -518,7 +581,16 @@ export default function HomePage() {
   };
 
   const deleteListing = async (id: number) => {
+    const target = listings.find((item) => item.id === id);
     setListings((prev) => prev.filter((item) => item.id !== id));
+
+    if (target?.imageUrl && target.imageUrl.includes("/listing-images/")) {
+      const storagePath = target.imageUrl.split("/listing-images/")[1];
+      if (storagePath) {
+        await supabase.storage.from("listing-images").remove([storagePath]);
+      }
+    }
+
     await supabase.from("listings").delete().eq("id", id);
   };
 
@@ -562,7 +634,6 @@ export default function HomePage() {
       return;
     }
 
-    // تقييم واحد لكل متصفح (حماية بسيطة)
     try {
       const done: number[] = JSON.parse(
         localStorage.getItem("ejar_reviewed") || "[]"
@@ -588,9 +659,7 @@ export default function HomePage() {
       .single();
 
     const saved: Review =
-      error || !data
-        ? { id: Date.now(), ...payload }
-        : (data as Review);
+      error || !data ? { id: Date.now(), ...payload } : (data as Review);
     setReviews((prev) => [saved, ...prev]);
 
     try {
@@ -741,7 +810,8 @@ export default function HomePage() {
                   </h1>
                   <p className="text-sm leading-relaxed text-[#E9F2E6] sm:text-base">
                     أجر من شقة لعطلة، لقاعة ومصور لفرحك، لفني أو مدرس أو محامي
-                    قريب منك. دوّر على اللي تحتاجه وتواصل مع المعلن مباشرة.
+                    أو تمريض منزلي قريب منك. دوّر على اللي تحتاجه وتواصل مع
+                    المعلن مباشرة.
                   </p>
                 </div>
               </div>
@@ -757,7 +827,7 @@ export default function HomePage() {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="مثلاً: عايز مصور أفراح أو شقة مفروشة أو سباك..."
+                    placeholder="مثلاً: عايز مصور أفراح أو شقة مفروشة أو ممرض..."
                     className="w-full rounded-xl border border-[#DFD9CE] bg-[#FBF9F6] px-3.5 py-2.5 text-sm text-[#18221D] placeholder:text-[#8A948E] focus:border-[#1B4332] focus:bg-white focus:outline-none"
                   />
                 </div>
@@ -905,71 +975,84 @@ export default function HomePage() {
             ) : (
               <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
                 {filteredListings.map((item) => {
-                  const personCard = CATEGORY_FORM[item.category]?.kind === "person";
+                  const personCard =
+                    CATEGORY_FORM[item.category]?.kind === "person";
                   return (
                     <article
                       key={item.id}
-                      className="flex flex-col justify-between rounded-2xl border border-[#E6E0D6] bg-white p-5 transition hover:border-[#BFD4C5]"
+                      className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#E6E0D6] bg-white transition hover:border-[#BFD4C5]"
                     >
                       <div>
-                        <div className="mb-3 flex items-center justify-between gap-2">
-                          <span className="rounded-lg bg-[#EEF5EB] px-2.5 py-1 text-xs font-bold text-[#1B4332]">
-                            {item.categoryLabel}
-                          </span>
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                              item.available
-                                ? "bg-[#E6F4EA] text-[#1B4332]"
-                                : "bg-[#F7ECE8] text-[#8A3B2B]"
-                            }`}
-                          >
-                            {item.available
-                              ? personCard
-                                ? "متاح للحجز"
-                                : "متاح الآن"
-                              : personCard
-                              ? "غير متاح حالياً"
-                              : "مؤجر حالياً"}
-                          </span>
+                        {item.imageUrl && (
+                          <div className="h-44 w-full overflow-hidden border-b border-[#EFEAE0] bg-[#F4F1EA]">
+                            <img
+                              src={item.imageUrl}
+                              alt={item.title}
+                              className="h-full w-full object-cover"
+                            />
+                          </div>
+                        )}
+
+                        <div className="p-5 pb-0">
+                          <div className="mb-3 flex items-center justify-between gap-2">
+                            <span className="rounded-lg bg-[#EEF5EB] px-2.5 py-1 text-xs font-bold text-[#1B4332]">
+                              {item.categoryLabel}
+                            </span>
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                                item.available
+                                  ? "bg-[#E6F4EA] text-[#1B4332]"
+                                  : "bg-[#F7ECE8] text-[#8A3B2B]"
+                              }`}
+                            >
+                              {item.available
+                                ? personCard
+                                  ? "متاح للحجز"
+                                  : "متاح الآن"
+                                : personCard
+                                ? "غير متاح حالياً"
+                                : "مؤجر حالياً"}
+                            </span>
+                          </div>
+
+                          <h2 className="text-base font-extrabold leading-snug text-[#18221D]">
+                            {item.title}
+                          </h2>
+
+                          <p className="mt-2 text-xs font-medium text-[#5A6660]">
+                            {item.governorate} • {item.area}
+                          </p>
+
+                          {(() => {
+                            const st = statsFor(item.id);
+                            return (
+                              <div className="mt-2 flex items-center gap-2 text-xs">
+                                <span className="tracking-wide text-[#C9A227]">
+                                  {stars(st.avg)}
+                                </span>
+                                <span className="font-bold text-[#384740]">
+                                  {st.count > 0
+                                    ? `${st.avg.toFixed(1)} (${st.count})`
+                                    : "لا توجد تقييمات"}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => openReview(item)}
+                                  className="mr-auto rounded-lg border border-[#D8D1C5] px-2.5 py-0.5 font-bold text-[#1B4332] hover:bg-[#EEF5EB]"
+                                >
+                                  قيّم
+                                </button>
+                              </div>
+                            );
+                          })()}
+
+                          <p className="mt-3 rounded-xl bg-[#FBF9F6] p-2.5 text-xs leading-relaxed text-[#384740]">
+                            {item.highlight}
+                          </p>
                         </div>
-
-                        <h2 className="text-base font-extrabold leading-snug text-[#18221D]">
-                          {item.title}
-                        </h2>
-
-                        <p className="mt-2 text-xs font-medium text-[#5A6660]">
-                          {item.governorate} • {item.area}
-                        </p>
-
-                        {(() => {
-                          const st = statsFor(item.id);
-                          return (
-                            <div className="mt-2 flex items-center gap-2 text-xs">
-                              <span className="tracking-wide text-[#C9A227]">
-                                {stars(st.avg)}
-                              </span>
-                              <span className="font-bold text-[#384740]">
-                                {st.count > 0
-                                  ? `${st.avg.toFixed(1)} (${st.count})`
-                                  : "لا توجد تقييمات"}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => openReview(item)}
-                                className="mr-auto rounded-lg border border-[#D8D1C5] px-2.5 py-0.5 font-bold text-[#1B4332] hover:bg-[#EEF5EB]"
-                              >
-                                قيّم
-                              </button>
-                            </div>
-                          );
-                        })()}
-
-                        <p className="mt-3 rounded-xl bg-[#FBF9F6] p-2.5 text-xs leading-relaxed text-[#384740]">
-                          {item.highlight}
-                        </p>
                       </div>
 
-                      <div className="mt-5 border-t border-[#F0ECE4] pt-4">
+                      <div className="mt-5 border-t border-[#F0ECE4] p-5 pt-4">
                         <div className="mb-3 flex items-baseline justify-between">
                           <div>
                             {hasPrice(item) ? (
@@ -993,25 +1076,25 @@ export default function HomePage() {
                         </div>
 
                         {item.phone && (
-                        <div className="flex items-center gap-2">
-                          <a
-                            href={`https://wa.me/${item.phone}?text=${encodeURIComponent(
-                              `مرحباً، أستفسر عن إعلان: ${item.title} على منصة إيجار`
-                            )}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() => handleWhatsappClick(item.id)}
-                            className="flex-1 rounded-xl bg-[#1B4332] px-3 py-2 text-center text-xs font-bold text-white transition hover:bg-[#143326]"
-                          >
-                            تواصل واتساب
-                          </a>
-                          <a
-                            href={`tel:+${item.phone}`}
-                            className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-3 py-2 text-xs font-bold text-[#18221D] transition hover:bg-[#F0ECE4]"
-                          >
-                            اتصال
-                          </a>
-                        </div>
+                          <div className="flex items-center gap-2">
+                            <a
+                              href={`https://wa.me/${item.phone}?text=${encodeURIComponent(
+                                `مرحباً، أستفسر عن إعلان: ${item.title} على منصة إيجار`
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => handleWhatsappClick(item.id)}
+                              className="flex-1 rounded-xl bg-[#1B4332] px-3 py-2 text-center text-xs font-bold text-white transition hover:bg-[#143326]"
+                            >
+                              تواصل واتساب
+                            </a>
+                            <a
+                              href={`tel:+${item.phone}`}
+                              className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-3 py-2 text-xs font-bold text-[#18221D] transition hover:bg-[#F0ECE4]"
+                            >
+                              اتصال
+                            </a>
+                          </div>
                         )}
                       </div>
                     </article>
@@ -1077,36 +1160,48 @@ export default function HomePage() {
 
           <div className="space-y-4">
             {myListings.map((item) => {
-              const personCard = CATEGORY_FORM[item.category]?.kind === "person";
+              const personCard =
+                CATEGORY_FORM[item.category]?.kind === "person";
               return (
                 <div
                   key={item.id}
                   className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E6E0D6] bg-white p-5 sm:flex-row sm:items-center"
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-lg bg-[#EEF5EB] px-2.5 py-0.5 text-xs font-bold text-[#1B4332]">
-                        {item.categoryLabel}
-                      </span>
-                      <span className="text-xs text-[#5A6660]">
-                        {item.governorate} • {item.area}
-                      </span>
+                  <div className="flex items-start gap-3.5">
+                    {item.imageUrl && (
+                      <img
+                        src={item.imageUrl}
+                        alt={item.title}
+                        className="h-16 w-20 shrink-0 rounded-xl border border-[#E6E0D6] object-cover"
+                      />
+                    )}
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-lg bg-[#EEF5EB] px-2.5 py-0.5 text-xs font-bold text-[#1B4332]">
+                          {item.categoryLabel}
+                        </span>
+                        <span className="text-xs text-[#5A6660]">
+                          {item.governorate} • {item.area}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-extrabold text-[#18221D]">
+                        {item.title}
+                      </h3>
+                      <p className="text-xs font-semibold text-[#47554E]">
+                        السعر:{" "}
+                        {hasPrice(item)
+                          ? `${item.price} ${item.unit}`
+                          : "عند التواصل"}{" "}
+                        • التقييم:{" "}
+                        {statsFor(item.id).count > 0
+                          ? `${statsFor(item.id).avg.toFixed(1)} (${
+                              statsFor(item.id).count
+                            })`
+                          : "-"}{" "}
+                        • المشاهدات: {item.views} • طلبات واتساب:{" "}
+                        {item.whatsappClicks}
+                      </p>
                     </div>
-                    <h3 className="text-base font-extrabold text-[#18221D]">
-                      {item.title}
-                    </h3>
-                    <p className="text-xs font-semibold text-[#47554E]">
-                      السعر:{" "}
-                      {hasPrice(item)
-                        ? `${item.price} ${item.unit}`
-                        : "عند التواصل"}{" "}
-                      • التقييم:{" "}
-                      {statsFor(item.id).count > 0
-                        ? `${statsFor(item.id).avg.toFixed(1)} (${statsFor(item.id).count})`
-                        : "-"}{" "}
-                      • المشاهدات: {item.views} •
-                      طلبات واتساب: {item.whatsappClicks}
-                    </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -1200,7 +1295,6 @@ export default function HomePage() {
                 </div>
               </div>
 
-              {/* الاسم: يتغير حسب القسم (اسم المدرس / المصور / المحامي ...) */}
               <div>
                 <label className="mb-1 block text-xs font-bold text-[#384740]">
                   {formCfg.providerLabel}
@@ -1214,7 +1308,6 @@ export default function HomePage() {
                 />
               </div>
 
-              {/* حقول خاصة بمقدمي الخدمات فقط */}
               {isPerson && (
                 <>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1342,6 +1435,37 @@ export default function HomePage() {
 
               <div>
                 <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  صورة الإعلان (اختياري — بحد أقصى 5 ميجابايت)
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageSelect}
+                  className={inputCls}
+                />
+                {imagePreview && (
+                  <div className="relative mt-2 overflow-hidden rounded-xl border border-[#DFD9CE]">
+                    <img
+                      src={imagePreview}
+                      alt="معاينة الصورة"
+                      className="h-36 w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImageFile(null);
+                        setImagePreview("");
+                      }}
+                      className="absolute top-2 left-2 rounded-lg bg-black/70 px-2.5 py-1 text-xs font-bold text-white"
+                    >
+                      إزالة الصورة
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
                   عنوان الإعلان {isPerson && "(اختياري)"}
                 </label>
                 <input
@@ -1355,7 +1479,9 @@ export default function HomePage() {
 
               <div>
                 <label className="mb-1 block text-xs font-bold text-[#384740]">
-                  {isPerson ? "نبذة عنك وعن خدمتك" : "اكتب تفاصيل إعلانك بالعامية"}
+                  {isPerson
+                    ? "نبذة عنك وعن خدمتك"
+                    : "اكتب تفاصيل إعلانك بالعامية"}
                 </label>
                 <textarea
                   rows={3}
@@ -1391,7 +1517,7 @@ export default function HomePage() {
                 disabled={submitting}
                 className="w-full rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
               >
-                {submitting ? "جاري الحفظ..." : "نشر الإعلان الآن"}
+                {submitting ? "جاري رفع الصورة والحفظ..." : "نشر الإعلان الآن"}
               </button>
             </form>
           </div>
