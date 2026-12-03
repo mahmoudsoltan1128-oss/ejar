@@ -85,7 +85,7 @@ const CATEGORIES: { key: CategoryKey; label: string }[] = [
   { key: "vehicles", label: "سيارات ومركبات" },
   { key: "trades", label: "فنيون وحرفيون" },
   { key: "education", label: "خدمات تعليمية (مدرسين)" },
-  { key: "legal", label: "خدمات قانونية (محامون)" },
+  { key: "legal", label: "خدمات قانونية" },
   { key: "medical", label: "خدمات طبية منزلية" },
   { key: "services", label: "خدمات ومعدات" },
 ];
@@ -237,164 +237,6 @@ const EXPERIENCE_OPTIONS = [
   "أكثر من 10 سنوات",
 ];
 
-const INITIAL_LISTINGS: Listing[] = [
-  {
-    id: 1,
-    title: "شقة مفروشة مكيفة للإيجار اليومي والشهري - شارع الجمهورية",
-    category: "realestate",
-    categoryLabel: "عقارات وشقق",
-    governorate: "أسيوط",
-    area: "شارع الجمهورية",
-    price: "1,200",
-    unit: "جنيه / ليلة",
-    verified: true,
-    available: true,
-    provider: "مكتب النيل للعقارات",
-    phone: "201000000001",
-    highlight: "2 غرفة • قريبة من الخدمات • تشطيب حديث",
-    views: 342,
-    whatsappClicks: 28,
-    isMine: true,
-  },
-  {
-    id: 2,
-    title: "قاعة أفراح ومناسبات صغيرة مجهزة بالكامل بالصوت والإضاءة",
-    category: "events",
-    categoryLabel: "قاعات ومناسبات",
-    governorate: "أسيوط",
-    area: "الوليدية",
-    price: "8,500",
-    unit: "جنيه / حفل",
-    verified: true,
-    available: true,
-    provider: "قاعة الواحة للمناسبات",
-    phone: "201000000002",
-    highlight: "تسع حتى 180 فرد • تكييف مركزي • كوشة جاهزة",
-    views: 518,
-    whatsappClicks: 41,
-  },
-  {
-    id: 3,
-    title: "فستان سواريه أنيق مقاس M جاهز للتسليم الفوري",
-    category: "fashion",
-    categoryLabel: "بدل وفساتين",
-    governorate: "أسيوط",
-    area: "شارع الهلالي",
-    price: "1,650",
-    unit: "جنيه / مناسبة",
-    verified: true,
-    available: true,
-    provider: "بوتيك سما",
-    phone: "201000000006",
-    highlight: "تعديل مقاسات مجاني • تصميم حديث • جاهز للاستلام",
-    views: 164,
-    whatsappClicks: 15,
-  },
-  {
-    id: 4,
-    title: "فوتوغرافر أفراح وخطوبة وسيشن خارجي (باقة كاملة + فيديو ريلز)",
-    category: "photography",
-    categoryLabel: "خدمات تصوير (مصورين)",
-    governorate: "أسيوط",
-    area: "شارع الجمهورية",
-    price: "3,500",
-    unit: "جنيه / باقة الفرح",
-    verified: true,
-    available: true,
-    provider: "ستوديو لقطة - محمد طارق",
-    phone: "201000000009",
-    highlight: "تصوير يوم كامل • تعديل احترافي لكل الصور • تسليم سريع خلال 5 أيام",
-    views: 410,
-    whatsappClicks: 36,
-    isMine: true,
-  },
-  {
-    id: 5,
-    title: "سيارة سيدان حديثة بإيجار يومي أو مع سائق للمشاوير والسفر",
-    category: "vehicles",
-    categoryLabel: "سيارات ومركبات",
-    governorate: "القاهرة",
-    area: "مدينة نصر",
-    price: "1,500",
-    unit: "جنيه / يوم",
-    verified: true,
-    available: true,
-    provider: "أوتو هب مصر",
-    phone: "201000000004",
-    highlight: "تأمين شامل • نظافة وتعقيم • تسليم مرن",
-    views: 280,
-    whatsappClicks: 19,
-  },
-  {
-    id: 6,
-    title: "فني سباكة وكهرباء طوارئ وصيانة فورية داخل المدينة",
-    category: "trades",
-    categoryLabel: "فنيون وحرفيون",
-    governorate: "أسيوط",
-    area: "وسط البلد",
-    price: "250",
-    unit: "جنيه / معاينة وبدء عمل",
-    verified: true,
-    available: true,
-    provider: "أستاذ كريم - صيانة منزلية",
-    phone: "201000000003",
-    highlight: "استجابة سريعة • ضمان على الشغل • قطع غيار أصلية",
-    views: 215,
-    whatsappClicks: 34,
-  },
-  {
-    id: 7,
-    title: "مدرس لغة إنجليزية للمرحلة الثانوية والجامعية (مجموعات وخاص)",
-    category: "education",
-    categoryLabel: "خدمات تعليمية (مدرسين)",
-    governorate: "أسيوط",
-    area: "شارع سيتي",
-    price: "200",
-    unit: "جنيه / حصة",
-    verified: true,
-    available: true,
-    provider: "مستر أحمد محمود",
-    phone: "201000000007",
-    highlight: "شرح مبسط • متابعة دورية واختبارات • متاح أونلاين وحضوري",
-    views: 190,
-    whatsappClicks: 22,
-  },
-  {
-    id: 8,
-    title: "محامٍ استشارات قانونية وقضايا أحوال شخصية ومدنية",
-    category: "legal",
-    categoryLabel: "خدمات قانونية (محامون)",
-    governorate: "أسيوط",
-    area: "بجوار المحكمة",
-    price: "300",
-    unit: "جنيه / استشارة",
-    verified: true,
-    available: true,
-    provider: "مكتب الأستاذ / علي حسن",
-    phone: "201000000008",
-    highlight: "أحوال شخصية • قضايا مدنية • خبرة أكثر من 10 سنوات • استشارة أونلاين",
-    views: 95,
-    whatsappClicks: 9,
-  },
-  {
-    id: 9,
-    title: "تمريض منزلي وسحب عينات وحقن وتغيير على الجروح - أسيوط",
-    category: "medical",
-    categoryLabel: "خدمات طبية منزلية",
-    governorate: "أسيوط",
-    area: "وسط البلد",
-    price: "150",
-    unit: "جنيه / زيارة",
-    verified: true,
-    available: true,
-    provider: "الممرض أحمد سمير",
-    phone: "201000000010",
-    highlight: "تمريض منزلي • زيارة منزلية • خبرة من 5 إلى 10 سنوات • متاح 24 ساعة",
-    views: 60,
-    whatsappClicks: 6,
-  },
-];
-
 const SUGGESTIONS = [
   "عايز مصور أفراح شاطر في أسيوط",
   "قاعة أفراح صغيرة",
@@ -417,7 +259,7 @@ function mapDbRowToListing(row: Record<string, unknown>): Listing {
     verified: Boolean(row.verified ?? true),
     available: Boolean(row.available ?? true),
     provider: String(row.provider ?? "معلن على إيجار"),
-    phone: String(row.phone ?? "201000000000"),
+    phone: String(row.phone ?? ""),
     highlight: String(row.highlight ?? ""),
     views: Number(row.views ?? 1),
     whatsappClicks: Number(row.whatsapp_clicks ?? 0),
@@ -435,7 +277,9 @@ const stars = (avg: number) => {
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<"browse" | "dashboard">("browse");
-  const [listings, setListings] = useState<Listing[]>(INITIAL_LISTINGS);
+  const [listings, setListings] = useState<Listing[]>([]);
+  const [loadError, setLoadError] = useState("");
+  const [addError, setAddError] = useState("");
   const [loadingDb, setLoadingDb] = useState(true);
   const [dbStatus, setDbStatus] = useState<string>(
     "جاري الاتصال بقاعدة البيانات..."
@@ -504,21 +348,19 @@ export default function HomePage() {
       if (!active) return;
 
       if (error) {
+        setLoadError(error.message);
         setDbStatus("خطأ Supabase: " + error.message);
-        setListings(INITIAL_LISTINGS);
+        setListings([]);
       } else if (data && data.length > 0) {
-        const dbItems = data.map((row) =>
-          mapDbRowToListing(row as Record<string, unknown>)
+        setLoadError("");
+        setListings(
+          data.map((row) => mapDbRowToListing(row as Record<string, unknown>))
         );
-        const existingIds = new Set(dbItems.map((i) => i.id));
-        const fallbackExtras = INITIAL_LISTINGS.filter(
-          (item) => !existingIds.has(item.id)
-        );
-        setListings([...dbItems, ...fallbackExtras]);
         setDbStatus(`متصل بـ Supabase • ${data.length} إعلان محفوظ`);
       } else {
-        setListings(INITIAL_LISTINGS);
-        setDbStatus("متصل بـ Supabase • أضف أول إعلان لحفظه في السحابة");
+        setLoadError("");
+        setListings([]);
+        setDbStatus("متصل بـ Supabase • لا توجد إعلانات بعد");
       }
 
       const { data: revData } = await supabase
@@ -589,6 +431,13 @@ export default function HomePage() {
       newProvider.trim();
     if (!hasContent || submitting) return;
 
+    const cleanPhone = newPhone.replace(/[\s+\-]/g, "");
+    if (!/^20\d{10}$/.test(cleanPhone)) {
+      setAddError("اكتب رقم واتساب صحيح بالصيغة الدولية، مثل 201001234567");
+      return;
+    }
+
+    setAddError("");
     setSubmitting(true);
     const catObj =
       CATEGORIES.find((c) => c.key === newCategory) || CATEGORIES[1];
@@ -596,7 +445,7 @@ export default function HomePage() {
     const finalArea = newArea.trim() || "وسط البلد";
     const finalPrice = newPrice.trim() || "حسب الاتفاق";
     const finalUnit = newPrice.trim() ? newUnit : "";
-    const finalPhone = newPhone.trim() || "201000000000";
+    const finalPhone = cleanPhone;
     const finalProvider = newProvider.trim() || "حسابك على إيجار";
     const finalHighlight =
       aiDraft || buildHighlight() || "إعلان جديد مضاف حديثاً • تواصل مباشر";
@@ -625,34 +474,18 @@ export default function HomePage() {
       .single();
 
     if (error || !data) {
-      const localCreated: Listing = {
-        id: Date.now(),
-        title: finalTitle,
-        category: newCategory,
-        categoryLabel: catObj.label,
-        governorate: newGov,
-        area: finalArea,
-        price: finalPrice,
-        unit: finalUnit,
-        verified: true,
-        available: true,
-        provider: finalProvider,
-        phone: finalPhone,
-        highlight: finalHighlight,
-        views: 1,
-        whatsappClicks: 0,
-        isMine: true,
-      };
-      setListings((prev) => [localCreated, ...prev]);
-      setDbStatus(
-        "تمت الإضافة محلياً — راجع إعدادات Supabase لإتمام الحفظ السحابي" +
+      setAddError(
+        "ما قدرناش نحفظ إعلانك. راجع النت وحاول تاني" +
           (error ? ` (${error.message})` : "")
       );
-    } else {
-      const saved = mapDbRowToListing(data as Record<string, unknown>);
-      setListings((prev) => [saved, ...prev]);
-      setDbStatus("تم حفظ الإعلان في Supabase بنجاح");
+      setSubmitting(false);
+      return;
     }
+
+    const saved = mapDbRowToListing(data as Record<string, unknown>);
+    setListings((prev) => [saved, ...prev]);
+    setLoadError("");
+    setDbStatus("تم حفظ الإعلان في Supabase بنجاح");
 
     setNewTitle("");
     setNewPrice("");
@@ -1018,6 +851,39 @@ export default function HomePage() {
               <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center text-sm font-bold text-[#1B4332]">
                 جاري تحميل الإعلانات...
               </div>
+            ) : loadError ? (
+              <div className="rounded-2xl border border-[#E6D5D0] bg-white p-10 text-center">
+                <p className="text-base font-bold text-[#8A3B2B]">
+                  ما قدرناش نحمّل الإعلانات دلوقتي
+                </p>
+                <p className="mt-1 text-xs text-[#5A6660]">
+                  راجع الاتصال بالنت وجرّب تاني.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="mt-3 rounded-xl bg-[#1B4332] px-4 py-2 text-xs font-bold text-white"
+                >
+                  حاول تاني
+                </button>
+              </div>
+            ) : listings.length === 0 ? (
+              <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center">
+                <p className="text-lg font-extrabold text-[#1B4332]">
+                  إيجار لسه في بدايته
+                </p>
+                <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[#5A6660]">
+                  لسه مفيش إعلانات منشورة. انشر أول إعلان لشقة أو قاعة أو
+                  فستان أو خدمة، وهيظهر لكل الزوار فورًا.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(true)}
+                  className="mt-4 rounded-xl bg-[#1B4332] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326]"
+                >
+                  + أضف أول إعلان
+                </button>
+              </div>
             ) : filteredListings.length === 0 ? (
               <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center">
                 <p className="text-base font-bold text-[#1B4332]">
@@ -1126,6 +992,7 @@ export default function HomePage() {
                           </span>
                         </div>
 
+                        {item.phone && (
                         <div className="flex items-center gap-2">
                           <a
                             href={`https://wa.me/${item.phone}?text=${encodeURIComponent(
@@ -1145,6 +1012,7 @@ export default function HomePage() {
                             اتصال
                           </a>
                         </div>
+                        )}
                       </div>
                     </article>
                   );
@@ -1195,6 +1063,17 @@ export default function HomePage() {
               </p>
             </div>
           </div>
+
+          {myListings.length === 0 && (
+            <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center">
+              <p className="text-base font-bold text-[#1B4332]">
+                مفيش إعلانات في لوحتك لسه
+              </p>
+              <p className="mt-1 text-xs text-[#5A6660]">
+                أضف إعلانك الأول وهتتابع هنا المشاهدات ونقرات الواتساب.
+              </p>
+            </div>
+          )}
 
           <div className="space-y-4">
             {myListings.map((item) => {
@@ -1272,7 +1151,10 @@ export default function HomePage() {
               </h3>
               <button
                 type="button"
-                onClick={() => setShowAddModal(false)}
+                onClick={() => {
+                  setShowAddModal(false);
+                  setAddError("");
+                }}
                 className="rounded-lg px-2.5 py-1 text-sm font-bold text-[#5A6660] hover:bg-[#F3EFE8]"
               >
                 إغلاق
@@ -1496,6 +1378,12 @@ export default function HomePage() {
                 <div className="rounded-xl bg-[#FBF9F6] p-3 text-xs leading-relaxed text-[#23382E]">
                   {aiDraft}
                 </div>
+              )}
+
+              {addError && (
+                <p className="rounded-xl bg-[#F7ECE8] p-2.5 text-xs font-bold text-[#8A3B2B]">
+                  {addError}
+                </p>
               )}
 
               <button
