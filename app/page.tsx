@@ -91,33 +91,54 @@ const EGYPT_GOVERNORATES = [
   "جنوب سيناء",
 ];
 
-const CATEGORIES: { key: CategoryKey; label: string }[] = [
+type CategoryGroup = "rent" | "service";
+
+const CATEGORIES: {
+  key: CategoryKey;
+  label: string;
+  group?: CategoryGroup;
+  icon?: string;
+}[] = [
   { key: "all", label: "الكل" },
-  { key: "realestate", label: "عقارات وشقق" },
-  { key: "events", label: "قاعات ومناسبات" },
-  { key: "fashion", label: "بدل وفساتين" },
-  { key: "photography", label: "خدمات تصوير (مصورين)" },
-  { key: "vehicles", label: "سيارات ومركبات" },
-  { key: "trades", label: "فنيون وحرفيون" },
-  { key: "education", label: "خدمات تعليمية (مدرسين)" },
-  { key: "legal", label: "خدمات قانونية" },
-  { key: "medical", label: "خدمات طبية منزلية" },
-  { key: "appliances", label: "أجهزة منزلية وأثاث" },
-  { key: "construction", label: "معدات بناء ومقاولات" },
-  { key: "eventgear", label: "مستلزمات أفراح ومناسبات" },
-  { key: "medequip", label: "معدات طبية وصحية" },
-  { key: "sports", label: "رياضة وترفيه ورحلات" },
-  { key: "production", label: "كاميرات ومعدات إنتاج" },
-  { key: "office", label: "تعليم ومكاتب وأعمال" },
-  { key: "agri", label: "زراعة وصناعة ولوجستيات" },
-  { key: "kids", label: "مستلزمات أطفال ورضع" },
-  { key: "restaurants", label: "مطاعم وكافيهات وفنادق" },
-  { key: "marine", label: "مراكب وأنشطة بحرية" },
-  { key: "animals", label: "حيوانات ومواشي" },
-  { key: "industrial", label: "طاقة وصناعة متخصصة" },
-  { key: "spaces", label: "مساحات ولوحات إعلانية" },
-  { key: "services", label: "خدمات ومعدات" },
+  { key: "realestate", label: "عقارات وشقق", group: "rent", icon: "🏠" },
+  { key: "events", label: "قاعات ومناسبات", group: "rent", icon: "🏛️" },
+  { key: "fashion", label: "بدل وفساتين", group: "rent", icon: "👗" },
+  { key: "photography", label: "خدمات تصوير (مصورين)", group: "service", icon: "📸" },
+  { key: "vehicles", label: "سيارات ومركبات", group: "rent", icon: "🚗" },
+  { key: "trades", label: "فنيون وحرفيون", group: "service", icon: "🔧" },
+  { key: "education", label: "خدمات تعليمية (مدرسين)", group: "service", icon: "📚" },
+  { key: "legal", label: "خدمات قانونية", group: "service", icon: "⚖️" },
+  { key: "medical", label: "خدمات طبية منزلية", group: "service", icon: "👩‍⚕️" },
+  { key: "appliances", label: "أجهزة منزلية وأثاث", group: "rent", icon: "🛋️" },
+  { key: "construction", label: "معدات بناء ومقاولات", group: "rent", icon: "🏗️" },
+  { key: "eventgear", label: "مستلزمات أفراح ومناسبات", group: "rent", icon: "🎉" },
+  { key: "medequip", label: "معدات طبية وصحية", group: "rent", icon: "🩺" },
+  { key: "sports", label: "رياضة وترفيه ورحلات", group: "rent", icon: "⚽" },
+  { key: "production", label: "كاميرات ومعدات إنتاج", group: "rent", icon: "📷" },
+  { key: "office", label: "تعليم ومكاتب وأعمال", group: "rent", icon: "🎓" },
+  { key: "agri", label: "زراعة وصناعة ولوجستيات", group: "rent", icon: "🚜" },
+  { key: "kids", label: "مستلزمات أطفال ورضع", group: "rent", icon: "🍼" },
+  { key: "restaurants", label: "مطاعم وكافيهات وفنادق", group: "rent", icon: "🍽️" },
+  { key: "marine", label: "مراكب وأنشطة بحرية", group: "rent", icon: "⛵" },
+  { key: "animals", label: "حيوانات ومواشي", group: "rent", icon: "🐎" },
+  { key: "industrial", label: "طاقة وصناعة متخصصة", group: "rent", icon: "⚙️" },
+  { key: "spaces", label: "مساحات ولوحات إعلانية", group: "rent", icon: "📐" },
+  { key: "services", label: "خدمات ومعدات", group: "rent", icon: "🧰" },
 ];
+
+/** الأقسام اللي تظهر مباشرة في الشريط، والباقي في نافذة «كل الأقسام» */
+const RENT_QUICK: RealCategory[] = [
+  "realestate",
+  "vehicles",
+  "fashion",
+  "events",
+  "eventgear",
+  "appliances",
+  "construction",
+];
+
+const groupOf = (k: RealCategory): CategoryGroup =>
+  CATEGORIES.find((c) => c.key === k)?.group ?? "rent";
 
 interface CategoryFormConfig {
   kind: "person" | "item";
@@ -476,6 +497,9 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [governorate, setGovernorate] = useState("كل المحافظات");
   const [selectedCategory, setSelectedCategory] = useState<CategoryKey>("all");
+  const [mode, setMode] = useState<CategoryGroup>("rent");
+  const [showAllCats, setShowAllCats] = useState(false);
+  const [catFilter, setCatFilter] = useState("");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
 
   // نافذة معاينة تفاصيل الإعلان
@@ -883,9 +907,49 @@ export default function HomePage() {
     );
   };
 
+  const rentCount = listings.filter((i) => groupOf(i.category) === "rent").length;
+  const serviceCount = listings.filter((i) => groupOf(i.category) === "service").length;
+  const countByCat = (k: RealCategory) =>
+    listings.filter((i) => i.category === k).length;
+
+  const chipCls = (active: boolean) =>
+    `shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
+      active
+        ? "bg-[#1B4332] text-white"
+        : "border border-[#E4DEC9] bg-white text-[#23332B] hover:bg-[#F3EFE8]"
+    }`;
+
+  const pickCategory = (k: CategoryKey) => {
+    setSelectedCategory(k);
+    setShowAllCats(false);
+    setCatFilter("");
+  };
+
+  const rentCats = CATEGORIES.filter((c) => c.group === "rent");
+  const serviceCats = CATEGORIES.filter((c) => c.group === "service");
+  const quickCats = rentCats.filter((c) => RENT_QUICK.includes(c.key as RealCategory));
+  const pickedExtra =
+    selectedCategory !== "all" &&
+    groupOf(selectedCategory as RealCategory) === "rent" &&
+    !RENT_QUICK.includes(selectedCategory as RealCategory)
+      ? rentCats.find((c) => c.key === selectedCategory)
+      : undefined;
+  const modalCats = rentCats.filter((c) => {
+    const f = catFilter.trim();
+    if (!f) return true;
+    return (
+      c.label.includes(f) ||
+      (CATEGORY_HINTS[c.key as RealCategory] || "").includes(f)
+    );
+  });
+
   const filteredListings = listings.filter((item) => {
+    // لو فيه بحث بنبحث في الكل (تأجير + خدمات)، غير كده بنلتزم بالتبويب
+    const hasQuery = searchQuery.trim().length > 0;
     const matchesCategory =
-      selectedCategory === "all" || item.category === selectedCategory;
+      selectedCategory === "all"
+        ? hasQuery || groupOf(item.category) === mode
+        : item.category === selectedCategory;
     const matchesGov =
       governorate === "كل المحافظات" || item.governorate === governorate;
     const matchesAvailable = !onlyAvailable || item.available;
@@ -1088,36 +1152,116 @@ export default function HomePage() {
           </section>
 
           <main className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {CATEGORIES.map((cat) => {
-                  const active = selectedCategory === cat.key;
-                  return (
-                    <button
-                      key={cat.key}
-                      type="button"
-                      onClick={() => setSelectedCategory(cat.key)}
-                      className={`rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
-                        active
-                          ? "bg-[#1B4332] text-white"
-                          : "border border-[#E4DEC9] bg-white text-[#23332B] hover:bg-[#F3EFE8]"
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  );
-                })}
+            <div className="mb-6 space-y-3">
+              {/* مفتاح تأجير / خدمات */}
+              <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E4DEC9] bg-white p-1.5 sm:max-w-md">
+                {(
+                  [
+                    { k: "rent", label: "تأجير", icon: "🏷️", count: rentCount },
+                    { k: "service", label: "خدمات", icon: "🛠️", count: serviceCount },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.k}
+                    type="button"
+                    onClick={() => {
+                      setMode(m.k);
+                      setSelectedCategory("all");
+                    }}
+                    className={`flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-extrabold transition ${
+                      mode === m.k
+                        ? "bg-[#1B4332] text-white shadow-sm"
+                        : "text-[#23332B] hover:bg-[#F3EFE8]"
+                    }`}
+                  >
+                    <span aria-hidden>{m.icon}</span>
+                    {m.label}
+                    {m.count > 0 && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] ${
+                          mode === m.k ? "bg-white/20" : "bg-[#F0ECE4]"
+                        }`}
+                      >
+                        {m.count}
+                      </span>
+                    )}
+                  </button>
+                ))}
               </div>
 
-              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#E4DEC9] bg-white px-3.5 py-2 text-xs font-bold text-[#23332B]">
-                <input
-                  type="checkbox"
-                  checked={onlyAvailable}
-                  onChange={(e) => setOnlyAvailable(e.target.checked)}
-                  className="accent-[#1B4332]"
-                />
-                المتاح الآن فقط
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+                  {mode === "rent" ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => pickCategory("all")}
+                        className={chipCls(selectedCategory === "all")}
+                      >
+                        كل التأجير
+                      </button>
+                      {pickedExtra && (
+                        <button type="button" className={chipCls(true)}>
+                          {pickedExtra.icon} {pickedExtra.label}
+                        </button>
+                      )}
+                      {quickCats.map((c) => (
+                        <button
+                          key={c.key}
+                          type="button"
+                          onClick={() => pickCategory(c.key)}
+                          className={chipCls(selectedCategory === c.key)}
+                        >
+                          <span aria-hidden>{c.icon}</span> {c.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setShowAllCats(true)}
+                        className="shrink-0 whitespace-nowrap rounded-xl border-2 border-[#1B4332] bg-[#EEF5EB] px-3.5 py-2 text-xs font-extrabold text-[#1B4332] transition hover:bg-[#DFEDE0] sm:text-sm"
+                      >
+                        كل الأقسام ({rentCats.length}) ▾
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => pickCategory("all")}
+                        className={chipCls(selectedCategory === "all")}
+                      >
+                        كل الخدمات
+                      </button>
+                      {serviceCats.map((c) => (
+                        <button
+                          key={c.key}
+                          type="button"
+                          onClick={() => pickCategory(c.key)}
+                          className={chipCls(selectedCategory === c.key)}
+                        >
+                          <span aria-hidden>{c.icon}</span> {c.label}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#E4DEC9] bg-white px-3.5 py-2 text-xs font-bold text-[#23332B]">
+                  <input
+                    type="checkbox"
+                    checked={onlyAvailable}
+                    onChange={(e) => setOnlyAvailable(e.target.checked)}
+                    className="accent-[#1B4332]"
+                  />
+                  المتاح الآن فقط
+                </label>
+              </div>
+
+              {searchQuery.trim() && selectedCategory === "all" && (
+                <p className="text-xs font-semibold text-[#5A6660]">
+                  🔎 البحث شغال في كل الأقسام (تأجير وخدمات)
+                </p>
+              )}
             </div>
 
             {loadingDb ? (
@@ -1660,11 +1804,20 @@ export default function HomePage() {
                     }
                     className={`${inputCls} font-semibold`}
                   >
-                    {CATEGORIES.filter((c) => c.key !== "all").map((c) => (
-                      <option key={c.key} value={c.key}>
-                        {c.label}
-                      </option>
-                    ))}
+                    <optgroup label="🏷️ تأجير">
+                      {CATEGORIES.filter((c) => c.group === "rent").map((c) => (
+                        <option key={c.key} value={c.key}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="🛠️ خدمات">
+                      {CATEGORIES.filter((c) => c.group === "service").map((c) => (
+                        <option key={c.key} value={c.key}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                 </div>
 
@@ -1945,6 +2098,76 @@ export default function HomePage() {
                 {submitting ? "جاري رفع الصورة والحفظ..." : "نشر الإعلان الآن"}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {showAllCats && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
+          onClick={() => setShowAllCats(false)}
+        >
+          <div
+            className="max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-t-3xl bg-[#FBF9F6] p-5 shadow-xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h3 className="text-lg font-extrabold text-[#1B4332]">
+                كل أقسام التأجير
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAllCats(false)}
+                className="rounded-lg px-2.5 py-1 text-sm font-bold text-[#5A6660] hover:bg-[#F3EFE8]"
+              >
+                إغلاق
+              </button>
+            </div>
+
+            <input
+              type="text"
+              value={catFilter}
+              onChange={(e) => setCatFilter(e.target.value)}
+              placeholder="ابحث عن قسم… مثال: حفار، فستان، كاميرا"
+              className="mb-4 w-full rounded-xl border border-[#E4DEC9] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#1B4332]"
+            />
+
+            {modalCats.length === 0 ? (
+              <p className="py-6 text-center text-sm font-bold text-[#5A6660]">
+                مفيش قسم بالاسم ده
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {modalCats.map((c) => {
+                  const n = countByCat(c.key as RealCategory);
+                  const active = selectedCategory === c.key;
+                  return (
+                    <button
+                      key={c.key}
+                      type="button"
+                      onClick={() => pickCategory(c.key)}
+                      className={`flex flex-col items-start gap-2 rounded-2xl border p-3.5 text-start transition ${
+                        active
+                          ? "border-[#1B4332] bg-[#EEF5EB]"
+                          : "border-[#E4DEC9] bg-white hover:-translate-y-0.5 hover:border-[#1B4332] hover:shadow-sm"
+                      }`}
+                    >
+                      <span className="text-2xl" aria-hidden>
+                        {c.icon}
+                      </span>
+                      <span className="text-sm font-extrabold leading-snug text-[#18221D]">
+                        {c.label}
+                      </span>
+                      {n > 0 && (
+                        <span className="rounded-full bg-[#F0ECE4] px-2 py-0.5 text-[11px] font-bold text-[#384740]">
+                          {n} إعلان
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
