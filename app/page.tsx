@@ -91,11 +91,6 @@ const CATEGORIES: { key: CategoryKey; label: string }[] = [
   { key: "services", label: "خدمات ومعدات" },
 ];
 
-/* ------------------------------------------------------------------
-   إعدادات نموذج الإضافة لكل قسم
-   kind = "person": مقدم خدمة (مدرس / مصور / فني / محامي / طبيب)
-   kind = "item":   شيء للإيجار (شقة / قاعة / سيارة ...)
-------------------------------------------------------------------- */
 interface CategoryFormConfig {
   kind: "person" | "item";
   providerLabel: string;
@@ -430,7 +425,6 @@ export default function HomePage() {
     };
   }, []);
 
-  // يبني العنوان تلقائياً لو المعلن ما كتبوش
   const buildTitle = () => {
     if (newTitle.trim()) return newTitle.trim();
     const place = newArea.trim() || newGov;
@@ -445,7 +439,6 @@ export default function HomePage() {
     return `${clip(newNotes.trim()) || newProvider.trim()} - ${place}`;
   };
 
-  // يبني سطر المميزات من الحقول المختارة
   const buildHighlight = () => {
     const parts = [
       newSpecialty.trim(),
@@ -1437,14 +1430,47 @@ export default function HomePage() {
                 <label className="mb-1 block text-xs font-bold text-[#384740]">
                   صورة الإعلان (اختياري — بحد أقصى 5 ميجابايت)
                 </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleImageSelect}
-                  className={inputCls}
-                />
-                {imagePreview && (
-                  <div className="relative mt-2 overflow-hidden rounded-xl border border-[#DFD9CE]">
+
+                {!imagePreview ? (
+                  <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#BFD4C5] bg-[#F4F9F5] px-4 py-5 text-center transition hover:border-[#1B4332] hover:bg-[#E8F3E2]">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1B4332] text-white">
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        className="h-5 w-5"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"
+                        />
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"
+                        />
+                      </svg>
+                    </div>
+                    <div>
+                      <p className="text-xs font-extrabold text-[#1B4332]">
+                        اضغط هنا لاختيار صورة من جهازك أو التليفون
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#5A6660]">
+                        JPG, PNG, WEBP — حتى 5 ميجابايت
+                      </p>
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageSelect}
+                      className="hidden"
+                    />
+                  </label>
+                ) : (
+                  <div className="relative overflow-hidden rounded-xl border border-[#DFD9CE]">
                     <img
                       src={imagePreview}
                       alt="معاينة الصورة"
