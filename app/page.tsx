@@ -13,6 +13,7 @@ type CategoryKey =
   | "trades"
   | "education"
   | "legal"
+  | "medical"
   | "services";
 
 type RealCategory = Exclude<CategoryKey, "all">;
@@ -76,6 +77,7 @@ const CATEGORIES: { key: CategoryKey; label: string }[] = [
   { key: "trades", label: "فنيون وحرفيون" },
   { key: "education", label: "خدمات تعليمية (مدرسين)" },
   { key: "legal", label: "خدمات قانونية (محامون)" },
+  { key: "medical", label: "خدمات طبية منزلية" },
   { key: "services", label: "خدمات ومعدات" },
 ];
 
@@ -150,6 +152,25 @@ const CATEGORY_FORM: Record<RealCategory, CategoryFormConfig> = {
     units: ["جنيه / استشارة", "جنيه / جلسة", "جنيه / قضية", "حسب الاتفاق"],
     titlePlaceholder: "اتركه فارغاً وسنكتبه لك من المجال والاسم",
     notesPlaceholder: "الخبرة، المحاكم التي تعمل بها، سرية الاستشارة...",
+  },
+  medical: {
+    kind: "person",
+    providerLabel: "اسم مقدم الخدمة / المركز",
+    providerPlaceholder: "مثال: الممرض أحمد سمير - رعاية منزلية",
+    specialtyLabel: "نوع الخدمة الطبية",
+    specialtyPlaceholder: "مثال: تمريض منزلي، علاج طبيعي، سحب عينات",
+    modesLabel: "تفاصيل الخدمة",
+    modes: [
+      "زيارة منزلية",
+      "طوارئ 24 ساعة",
+      "رعاية مسنين",
+      "سحب عينات وتحاليل",
+      "علاج طبيعي",
+    ],
+    areaLabel: "نطاق التغطية (المنطقة)",
+    units: ["جنيه / زيارة", "جنيه / ساعة", "جنيه / وردية", "جنيه / يوم"],
+    titlePlaceholder: "اتركه فارغاً وسنكتبه لك من نوع الخدمة والاسم",
+    notesPlaceholder: "المؤهل، الترخيص، المعدات، أوقات التواجد...",
   },
   realestate: {
     kind: "item",
@@ -346,6 +367,23 @@ const INITIAL_LISTINGS: Listing[] = [
     views: 95,
     whatsappClicks: 9,
   },
+  {
+    id: 9,
+    title: "تمريض منزلي وسحب عينات وحقن وتغيير على الجروح - أسيوط",
+    category: "medical",
+    categoryLabel: "خدمات طبية منزلية",
+    governorate: "أسيوط",
+    area: "وسط البلد",
+    price: "150",
+    unit: "جنيه / زيارة",
+    verified: true,
+    available: true,
+    provider: "الممرض أحمد سمير",
+    phone: "201000000010",
+    highlight: "تمريض منزلي • زيارة منزلية • خبرة من 5 إلى 10 سنوات • متاح 24 ساعة",
+    views: 60,
+    whatsappClicks: 6,
+  },
 ];
 
 const SUGGESTIONS = [
@@ -353,6 +391,7 @@ const SUGGESTIONS = [
   "قاعة أفراح صغيرة",
   "مدرس إنجليزي للثانوية العامة",
   "محامي أحوال شخصية",
+  "ممرض زيارة منزلية",
   "سباك شاطر قريب مني حالاً",
 ];
 
@@ -658,6 +697,12 @@ export default function HomePage() {
       (q.includes("محام") && item.category === "legal") ||
       (q.includes("قانون") && item.category === "legal") ||
       (q.includes("قضية") && item.category === "legal") ||
+      (q.includes("ممرض") && item.category === "medical") ||
+      (q.includes("تمريض") && item.category === "medical") ||
+      (q.includes("دكتور") && item.category === "medical") ||
+      (q.includes("طبيب") && item.category === "medical") ||
+      (q.includes("علاج طبيعي") && item.category === "medical") ||
+      (q.includes("تحاليل") && item.category === "medical") ||
       (q.includes("قاعة") && item.category === "events") ||
       (q.includes("شقة") && item.category === "realestate");
 
