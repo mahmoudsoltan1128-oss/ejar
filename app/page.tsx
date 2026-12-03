@@ -1,0 +1,1315 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { supabase } from "./lib/supabase";
+
+type CategoryKey =
+  | "all"
+  | "realestate"
+  | "events"
+  | "fashion"
+  | "photography"
+  | "vehicles"
+  | "trades"
+  | "education"
+  | "legal"
+  | "services";
+
+type RealCategory = Exclude<CategoryKey, "all">;
+
+interface Listing {
+  id: number;
+  title: string;
+  category: RealCategory;
+  categoryLabel: string;
+  governorate: string;
+  area: string;
+  price: string;
+  unit: string;
+  verified: boolean;
+  available: boolean;
+  provider: string;
+  phone: string;
+  highlight: string;
+  views: number;
+  whatsappClicks: number;
+  isMine?: boolean;
+}
+
+const EGYPT_GOVERNORATES = [
+  "أسيوط",
+  "القاهرة",
+  "الجيزة",
+  "الإسكندرية",
+  "الدقهلية",
+  "الشرقية",
+  "المنوفية",
+  "القليوبية",
+  "البحيرة",
+  "الغربية",
+  "بور سعيد",
+  "دمياط",
+  "الإسماعيلية",
+  "السويس",
+  "كفر الشيخ",
+  "الفيوم",
+  "بني سويف",
+  "المنيا",
+  "سوهاج",
+  "قنا",
+  "الأقصر",
+  "أسوان",
+  "البحر الأحمر",
+  "الوادي الجديد",
+  "مطروح",
+  "شمال سيناء",
+  "جنوب سيناء",
+];
+
+const CATEGORIES: { key: CategoryKey; label: string }[] = [
+  { key: "all", label: "الكل" },
+  { key: "realestate", label: "عقارات وشقق" },
+  { key: "events", label: "قاعات ومناسبات" },
+  { key: "fashion", label: "بدل وفساتين" },
+  { key: "photography", label: "خدمات تصوير (مصورين)" },
+  { key: "vehicles", label: "سيارات ومركبات" },
+  { key: "trades", label: "فنيون وحرفيون" },
+  { key: "education", label: "خدمات تعليمية (مدرسين)" },
+  { key: "legal", label: "خدمات قانونية (محامون)" },
+  { key: "services", label: "خدمات ومعدات" },
+];
+
+/* ------------------------------------------------------------------
+   إعدادات نموذج الإضافة لكل قسم
+   kind = "person": مقدم خدمة (مدرس / مصور / فني / محامي)
+   kind = "item":   شيء للإيجار (شقة / قاعة / سيارة ...)
+------------------------------------------------------------------- */
+interface CategoryFormConfig {
+  kind: "person" | "item";
+  providerLabel: string;
+  providerPlaceholder: string;
+  specialtyLabel?: string;
+  specialtyPlaceholder?: string;
+  modesLabel?: string;
+  modes?: string[];
+  areaLabel: string;
+  units: string[];
+  titlePlaceholder: string;
+  notesPlaceholder: string;
+}
+
+const CATEGORY_FORM: Record<RealCategory, CategoryFormConfig> = {
+  education: {
+    kind: "person",
+    providerLabel: "اسم المدرس",
+    providerPlaceholder: "مثال: مستر أحمد محمود",
+    specialtyLabel: "المادة / المرحلة الدراسية",
+    specialtyPlaceholder: "مثال: لغة إنجليزية - ثانوية عامة",
+    modesLabel: "طريقة التدريس",
+    modes: ["حضوري", "أونلاين", "مجموعات", "خاص"],
+    areaLabel: "مكان الحصص (المنطقة)",
+    units: ["جنيه / حصة", "جنيه / شهر", "جنيه / ساعة"],
+    titlePlaceholder: "اتركه فارغاً وسنكتبه لك من المادة والاسم",
+    notesPlaceholder: "المناهج، المواعيد، أسلوب الشرح، نتائج الطلاب...",
+  },
+  photography: {
+    kind: "person",
+    providerLabel: "اسم المصور / الاستوديو",
+    providerPlaceholder: "مثال: ستوديو لقطة - محمد طارق",
+    specialtyLabel: "نوع التصوير",
+    specialtyPlaceholder: "مثال: أفراح وخطوبة وسيشن خارجي",
+    modesLabel: "نطاق الخدمة",
+    modes: ["داخل المحافظة", "سفر لمحافظات أخرى", "فيديو ريلز", "طباعة ألبوم"],
+    areaLabel: "منطقة العمل",
+    units: ["جنيه / باقة", "جنيه / ساعة", "جنيه / جلسة", "جنيه / يوم كامل"],
+    titlePlaceholder: "اتركه فارغاً وسنكتبه لك من النوع والاسم",
+    notesPlaceholder: "تفاصيل الباقة، مدة التسليم، المعدات، أعمال سابقة...",
+  },
+  trades: {
+    kind: "person",
+    providerLabel: "اسم الفني / الشركة",
+    providerPlaceholder: "مثال: أستاذ كريم - صيانة منزلية",
+    specialtyLabel: "التخصص",
+    specialtyPlaceholder: "مثال: سباكة وكهرباء",
+    modesLabel: "طريقة الخدمة",
+    modes: ["زيارة للمنزل", "في الورشة", "طوارئ 24 ساعة", "ضمان على الشغل"],
+    areaLabel: "نطاق التغطية (المنطقة)",
+    units: ["جنيه / معاينة", "جنيه / ساعة", "جنيه / يومية", "جنيه / مقطوعية"],
+    titlePlaceholder: "اتركه فارغاً وسنكتبه لك من التخصص والاسم",
+    notesPlaceholder: "نوع الأعمال، قطع الغيار، سرعة الوصول، الضمان...",
+  },
+  legal: {
+    kind: "person",
+    providerLabel: "اسم المحامي / المكتب",
+    providerPlaceholder: "مثال: الأستاذ/ علي حسن - محامٍ بالنقض",
+    specialtyLabel: "مجال القضايا",
+    specialtyPlaceholder: "مثال: أحوال شخصية، قضايا مدنية، عقود",
+    modesLabel: "نوع الخدمة",
+    modes: ["استشارة بالمكتب", "استشارة أونلاين", "حضور جلسات", "صياغة عقود"],
+    areaLabel: "موقع المكتب (المنطقة)",
+    units: ["جنيه / استشارة", "جنيه / جلسة", "جنيه / قضية", "حسب الاتفاق"],
+    titlePlaceholder: "اتركه فارغاً وسنكتبه لك من المجال والاسم",
+    notesPlaceholder: "الخبرة، المحاكم التي تعمل بها، سرية الاستشارة...",
+  },
+  realestate: {
+    kind: "item",
+    providerLabel: "اسم المعلن / المكتب",
+    providerPlaceholder: "مثال: مكتب النيل للعقارات",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / ليلة", "جنيه / شهر", "جنيه / يوم"],
+    titlePlaceholder: "مثال: شقة مفروشة مكيفة للإيجار - شارع الجمهورية",
+    notesPlaceholder: "عدد الغرف، الدور، التشطيب، شروط الحجز...",
+  },
+  events: {
+    kind: "item",
+    providerLabel: "اسم القاعة / المعلن",
+    providerPlaceholder: "مثال: قاعة الواحة للمناسبات",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / حفل", "جنيه / يوم", "جنيه / ساعة"],
+    titlePlaceholder: "مثال: قاعة أفراح مجهزة بالكامل",
+    notesPlaceholder: "السعة، التكييف، الصوت والإضاءة، الكوشة...",
+  },
+  fashion: {
+    kind: "item",
+    providerLabel: "اسم المحل / المعلن",
+    providerPlaceholder: "مثال: بوتيك سما",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / مناسبة", "جنيه / يوم"],
+    titlePlaceholder: "مثال: فستان سواريه مقاس M",
+    notesPlaceholder: "المقاس، اللون، التعديل، مدة الإيجار...",
+  },
+  vehicles: {
+    kind: "item",
+    providerLabel: "اسم المعلن / الشركة",
+    providerPlaceholder: "مثال: أوتو هب مصر",
+    areaLabel: "مكان الاستلام",
+    units: ["جنيه / يوم", "جنيه / ساعة", "جنيه / رحلة"],
+    titlePlaceholder: "مثال: سيارة سيدان للإيجار اليومي",
+    notesPlaceholder: "الموديل، التأمين، مع سائق أو بدون، شروط الاستلام...",
+  },
+  services: {
+    kind: "item",
+    providerLabel: "اسم المعلن",
+    providerPlaceholder: "مثال: ورشة النور للمعدات",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / يوم", "جنيه / ساعة", "جنيه / قطعة"],
+    titlePlaceholder: "مثال: معدات إضاءة وصوت للإيجار",
+    notesPlaceholder: "مواصفات المعدات، التوصيل، شروط الإيجار...",
+  },
+};
+
+const EXPERIENCE_OPTIONS = [
+  "",
+  "أقل من سنة",
+  "من 1 إلى 3 سنوات",
+  "من 3 إلى 5 سنوات",
+  "من 5 إلى 10 سنوات",
+  "أكثر من 10 سنوات",
+];
+
+const INITIAL_LISTINGS: Listing[] = [
+  {
+    id: 1,
+    title: "شقة مفروشة مكيفة للإيجار اليومي والشهري - شارع الجمهورية",
+    category: "realestate",
+    categoryLabel: "عقارات وشقق",
+    governorate: "أسيوط",
+    area: "شارع الجمهورية",
+    price: "1,200",
+    unit: "جنيه / ليلة",
+    verified: true,
+    available: true,
+    provider: "مكتب النيل للعقارات",
+    phone: "201000000001",
+    highlight: "2 غرفة • قريبة من الخدمات • تشطيب حديث",
+    views: 342,
+    whatsappClicks: 28,
+    isMine: true,
+  },
+  {
+    id: 2,
+    title: "قاعة أفراح ومناسبات صغيرة مجهزة بالكامل بالصوت والإضاءة",
+    category: "events",
+    categoryLabel: "قاعات ومناسبات",
+    governorate: "أسيوط",
+    area: "الوليدية",
+    price: "8,500",
+    unit: "جنيه / حفل",
+    verified: true,
+    available: true,
+    provider: "قاعة الواحة للمناسبات",
+    phone: "201000000002",
+    highlight: "تسع حتى 180 فرد • تكييف مركزي • كوشة جاهزة",
+    views: 518,
+    whatsappClicks: 41,
+  },
+  {
+    id: 3,
+    title: "فستان سواريه أنيق مقاس M جاهز للتسليم الفوري",
+    category: "fashion",
+    categoryLabel: "بدل وفساتين",
+    governorate: "أسيوط",
+    area: "شارع الهلالي",
+    price: "1,650",
+    unit: "جنيه / مناسبة",
+    verified: true,
+    available: true,
+    provider: "بوتيك سما",
+    phone: "201000000006",
+    highlight: "تعديل مقاسات مجاني • تصميم حديث • جاهز للاستلام",
+    views: 164,
+    whatsappClicks: 15,
+  },
+  {
+    id: 4,
+    title: "فوتوغرافر أفراح وخطوبة وسيشن خارجي (باقة كاملة + فيديو ريلز)",
+    category: "photography",
+    categoryLabel: "خدمات تصوير (مصورين)",
+    governorate: "أسيوط",
+    area: "شارع الجمهورية",
+    price: "3,500",
+    unit: "جنيه / باقة الفرح",
+    verified: true,
+    available: true,
+    provider: "ستوديو لقطة - محمد طارق",
+    phone: "201000000009",
+    highlight: "تصوير يوم كامل • تعديل احترافي لكل الصور • تسليم سريع خلال 5 أيام",
+    views: 410,
+    whatsappClicks: 36,
+    isMine: true,
+  },
+  {
+    id: 5,
+    title: "سيارة سيدان حديثة بإيجار يومي أو مع سائق للمشاوير والسفر",
+    category: "vehicles",
+    categoryLabel: "سيارات ومركبات",
+    governorate: "القاهرة",
+    area: "مدينة نصر",
+    price: "1,500",
+    unit: "جنيه / يوم",
+    verified: true,
+    available: true,
+    provider: "أوتو هب مصر",
+    phone: "201000000004",
+    highlight: "تأمين شامل • نظافة وتعقيم • تسليم مرن",
+    views: 280,
+    whatsappClicks: 19,
+  },
+  {
+    id: 6,
+    title: "فني سباكة وكهرباء طوارئ وصيانة فورية داخل المدينة",
+    category: "trades",
+    categoryLabel: "فنيون وحرفيون",
+    governorate: "أسيوط",
+    area: "وسط البلد",
+    price: "250",
+    unit: "جنيه / معاينة وبدء عمل",
+    verified: true,
+    available: true,
+    provider: "أستاذ كريم - صيانة منزلية",
+    phone: "201000000003",
+    highlight: "استجابة سريعة • ضمان على الشغل • قطع غيار أصلية",
+    views: 215,
+    whatsappClicks: 34,
+  },
+  {
+    id: 7,
+    title: "مدرس لغة إنجليزية للمرحلة الثانوية والجامعية (مجموعات وخاص)",
+    category: "education",
+    categoryLabel: "خدمات تعليمية (مدرسين)",
+    governorate: "أسيوط",
+    area: "شارع سيتي",
+    price: "200",
+    unit: "جنيه / حصة",
+    verified: true,
+    available: true,
+    provider: "مستر أحمد محمود",
+    phone: "201000000007",
+    highlight: "شرح مبسط • متابعة دورية واختبارات • متاح أونلاين وحضوري",
+    views: 190,
+    whatsappClicks: 22,
+  },
+  {
+    id: 8,
+    title: "محامٍ استشارات قانونية وقضايا أحوال شخصية ومدنية",
+    category: "legal",
+    categoryLabel: "خدمات قانونية (محامون)",
+    governorate: "أسيوط",
+    area: "بجوار المحكمة",
+    price: "300",
+    unit: "جنيه / استشارة",
+    verified: true,
+    available: true,
+    provider: "مكتب الأستاذ / علي حسن",
+    phone: "201000000008",
+    highlight: "أحوال شخصية • قضايا مدنية • خبرة أكثر من 10 سنوات • استشارة أونلاين",
+    views: 95,
+    whatsappClicks: 9,
+  },
+];
+
+const SUGGESTIONS = [
+  "عايز مصور أفراح شاطر في أسيوط",
+  "قاعة أفراح صغيرة",
+  "مدرس إنجليزي للثانوية العامة",
+  "محامي أحوال شخصية",
+  "سباك شاطر قريب مني حالاً",
+];
+
+function mapDbRowToListing(row: Record<string, unknown>): Listing {
+  return {
+    id: Number(row.id),
+    title: String(row.title ?? ""),
+    category: (row.category as RealCategory) || "services",
+    categoryLabel: String(row.category_label ?? "خدمات ومعدات"),
+    governorate: String(row.governorate ?? "أسيوط"),
+    area: String(row.area ?? "وسط البلد"),
+    price: String(row.price ?? "حسب الاتفاق"),
+    unit: String(row.unit ?? "جنيه"),
+    verified: Boolean(row.verified ?? true),
+    available: Boolean(row.available ?? true),
+    provider: String(row.provider ?? "معلن على إيجار"),
+    phone: String(row.phone ?? "201000000000"),
+    highlight: String(row.highlight ?? ""),
+    views: Number(row.views ?? 1),
+    whatsappClicks: Number(row.whatsapp_clicks ?? 0),
+    isMine: true,
+  };
+}
+
+export default function HomePage() {
+  const [activeTab, setActiveTab] = useState<"browse" | "dashboard">("browse");
+  const [listings, setListings] = useState<Listing[]>(INITIAL_LISTINGS);
+  const [loadingDb, setLoadingDb] = useState(true);
+  const [dbStatus, setDbStatus] = useState<string>(
+    "جاري الاتصال بقاعدة البيانات..."
+  );
+  const [submitting, setSubmitting] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [governorate, setGovernorate] = useState("كل المحافظات");
+  const [selectedCategory, setSelectedCategory] = useState<CategoryKey>("all");
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
+
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newCategory, setNewCategory] = useState<RealCategory>("realestate");
+  const [newGov, setNewGov] = useState("أسيوط");
+  const [newArea, setNewArea] = useState("");
+  const [newPrice, setNewPrice] = useState("");
+  const [newUnit, setNewUnit] = useState(CATEGORY_FORM.realestate.units[0]);
+  const [newPhone, setNewPhone] = useState("20");
+  const [newNotes, setNewNotes] = useState("");
+  const [aiDraft, setAiDraft] = useState("");
+
+  // حقول مقدمي الخدمات
+  const [newProvider, setNewProvider] = useState("");
+  const [newSpecialty, setNewSpecialty] = useState("");
+  const [newExperience, setNewExperience] = useState("");
+  const [newModes, setNewModes] = useState<string[]>([]);
+
+  const formCfg = CATEGORY_FORM[newCategory];
+  const isPerson = formCfg.kind === "person";
+
+  const handleCategoryChange = (cat: RealCategory) => {
+    setNewCategory(cat);
+    setNewUnit(CATEGORY_FORM[cat].units[0]);
+    setNewModes([]);
+    setNewSpecialty("");
+    setNewExperience("");
+    setAiDraft("");
+  };
+
+  const toggleMode = (mode: string) => {
+    setNewModes((prev) =>
+      prev.includes(mode) ? prev.filter((m) => m !== mode) : [...prev, mode]
+    );
+  };
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadListings() {
+      setLoadingDb(true);
+      const { data, error } = await supabase
+        .from("listings")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (!active) return;
+
+      if (error) {
+        setDbStatus("خطأ Supabase: " + error.message);
+        setListings(INITIAL_LISTINGS);
+      } else if (data && data.length > 0) {
+        const dbItems = data.map((row) =>
+          mapDbRowToListing(row as Record<string, unknown>)
+        );
+        const existingIds = new Set(dbItems.map((i) => i.id));
+        const fallbackExtras = INITIAL_LISTINGS.filter(
+          (item) => !existingIds.has(item.id)
+        );
+        setListings([...dbItems, ...fallbackExtras]);
+        setDbStatus(`متصل بـ Supabase • ${data.length} إعلان محفوظ`);
+      } else {
+        setListings(INITIAL_LISTINGS);
+        setDbStatus("متصل بـ Supabase • أضف أول إعلان لحفظه في السحابة");
+      }
+
+      setLoadingDb(false);
+    }
+
+    loadListings();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // يبني العنوان تلقائياً لو المعلن ما كتبوش
+  const buildTitle = () => {
+    if (newTitle.trim()) return newTitle.trim();
+    const place = newArea.trim() || newGov;
+    if (isPerson) {
+      const base = [newSpecialty.trim(), newProvider.trim()]
+        .filter(Boolean)
+        .join(" - ");
+      return base ? `${base} - ${place}` : `${newNotes.trim()} - ${place}`;
+    }
+    return `${newNotes.trim() || newProvider.trim()} - ${place}`;
+  };
+
+  // يبني سطر المميزات من الحقول المختارة
+  const buildHighlight = () => {
+    const parts = [
+      newSpecialty.trim(),
+      newExperience ? `خبرة ${newExperience}` : "",
+      newModes.join(" • "),
+      newNotes.trim(),
+    ].filter(Boolean);
+    return parts.join(" • ");
+  };
+
+  const handleAiEnhance = () => {
+    const title = buildTitle().replace(/^ - /, "") || "إعلان مميز";
+    setNewTitle(title);
+
+    const priceText = newPrice
+      ? `${newPrice} ${newUnit}`
+      : "حسب الاتفاق";
+
+    const details = buildHighlight();
+
+    setAiDraft(
+      `${title} — ${
+        details ? details + ". " : ""
+      }السعر: ${priceText}. التواصل مباشرة عبر واتساب للحجز والاستفسار.`
+    );
+  };
+
+  const handleCreateListing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const hasContent =
+      newTitle.trim() ||
+      newNotes.trim() ||
+      newSpecialty.trim() ||
+      newProvider.trim();
+    if (!hasContent || submitting) return;
+
+    setSubmitting(true);
+    const catObj =
+      CATEGORIES.find((c) => c.key === newCategory) || CATEGORIES[1];
+    const finalTitle = buildTitle();
+    const finalArea = newArea.trim() || "وسط البلد";
+    const finalPrice = newPrice.trim() || "حسب الاتفاق";
+    const finalPhone = newPhone.trim() || "201000000000";
+    const finalProvider = newProvider.trim() || "حسابك على إيجار";
+    const finalHighlight =
+      aiDraft || buildHighlight() || "إعلان جديد مضاف حديثاً • تواصل مباشر";
+
+    const payload = {
+      title: finalTitle,
+      category: newCategory,
+      category_label: catObj.label,
+      governorate: newGov,
+      area: finalArea,
+      price: finalPrice,
+      unit: newUnit,
+      verified: true,
+      available: true,
+      provider: finalProvider,
+      phone: finalPhone,
+      highlight: finalHighlight,
+      views: 1,
+      whatsapp_clicks: 0,
+    };
+
+    const { data, error } = await supabase
+      .from("listings")
+      .insert(payload)
+      .select()
+      .single();
+
+    if (error || !data) {
+      const localCreated: Listing = {
+        id: Date.now(),
+        title: finalTitle,
+        category: newCategory,
+        categoryLabel: catObj.label,
+        governorate: newGov,
+        area: finalArea,
+        price: finalPrice,
+        unit: newUnit,
+        verified: true,
+        available: true,
+        provider: finalProvider,
+        phone: finalPhone,
+        highlight: finalHighlight,
+        views: 1,
+        whatsappClicks: 0,
+        isMine: true,
+      };
+      setListings((prev) => [localCreated, ...prev]);
+      setDbStatus(
+        "تمت الإضافة محلياً — راجع إعدادات Supabase لإتمام الحفظ السحابي" +
+          (error ? ` (${error.message})` : "")
+      );
+    } else {
+      const saved = mapDbRowToListing(data as Record<string, unknown>);
+      setListings((prev) => [saved, ...prev]);
+      setDbStatus("تم حفظ الإعلان في Supabase بنجاح");
+    }
+
+    setNewTitle("");
+    setNewPrice("");
+    setNewNotes("");
+    setAiDraft("");
+    setNewProvider("");
+    setNewSpecialty("");
+    setNewExperience("");
+    setNewModes([]);
+    setSubmitting(false);
+    setShowAddModal(false);
+    setActiveTab("dashboard");
+  };
+
+  const toggleAvailability = async (id: number) => {
+    const target = listings.find((item) => item.id === id);
+    if (!target) return;
+    const nextAvailable = !target.available;
+
+    setListings((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, available: nextAvailable } : item
+      )
+    );
+
+    await supabase
+      .from("listings")
+      .update({ available: nextAvailable })
+      .eq("id", id);
+  };
+
+  const deleteListing = async (id: number) => {
+    setListings((prev) => prev.filter((item) => item.id !== id));
+    await supabase.from("listings").delete().eq("id", id);
+  };
+
+  const handleWhatsappClick = async (id: number) => {
+    const target = listings.find((item) => item.id === id);
+    if (!target) return;
+    const nextClicks = target.whatsappClicks + 1;
+
+    setListings((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, whatsappClicks: nextClicks } : item
+      )
+    );
+
+    await supabase
+      .from("listings")
+      .update({ whatsapp_clicks: nextClicks })
+      .eq("id", id);
+  };
+
+  const filteredListings = listings.filter((item) => {
+    const matchesCategory =
+      selectedCategory === "all" || item.category === selectedCategory;
+    const matchesGov =
+      governorate === "كل المحافظات" || item.governorate === governorate;
+    const matchesAvailable = !onlyAvailable || item.available;
+
+    const q = searchQuery.trim().toLowerCase();
+    const matchesQuery =
+      !q ||
+      item.title.toLowerCase().includes(q) ||
+      item.area.toLowerCase().includes(q) ||
+      item.governorate.toLowerCase().includes(q) ||
+      item.categoryLabel.toLowerCase().includes(q) ||
+      item.highlight.toLowerCase().includes(q) ||
+      (q.includes("سباك") && item.category === "trades") ||
+      (q.includes("فني") && item.category === "trades") ||
+      (q.includes("مدرس") && item.category === "education") ||
+      (q.includes("دروس") && item.category === "education") ||
+      (q.includes("مصور") && item.category === "photography") ||
+      (q.includes("تصوير") && item.category === "photography") ||
+      (q.includes("فوتوغراف") && item.category === "photography") ||
+      (q.includes("محامي") && item.category === "legal") ||
+      (q.includes("محام") && item.category === "legal") ||
+      (q.includes("قانون") && item.category === "legal") ||
+      (q.includes("قضية") && item.category === "legal") ||
+      (q.includes("قاعة") && item.category === "events") ||
+      (q.includes("شقة") && item.category === "realestate");
+
+    return matchesCategory && matchesGov && matchesAvailable && matchesQuery;
+  });
+
+  const myListings = listings.filter((item) => item.isMine);
+  const totalViews = myListings.reduce((sum, item) => sum + item.views, 0);
+  const totalLeads = myListings.reduce(
+    (sum, item) => sum + item.whatsappClicks,
+    0
+  );
+
+  const inputCls =
+    "w-full rounded-xl border border-[#DFD9CE] bg-[#FBF9F6] px-3 py-2 text-sm";
+
+  return (
+    <div className="min-h-screen bg-[#FBF9F6] text-[#18221D]">
+      <header className="sticky top-0 z-30 border-b border-[#E6E0D6] bg-[#FBF9F6]/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveTab("browse")}
+              className="flex items-center gap-2.5 text-right"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1B4332] text-lg font-extrabold text-[#FBF9F6]">
+                إ
+              </div>
+              <div>
+                <span className="text-xl font-extrabold text-[#1B4332]">
+                  إيجار
+                </span>
+                <span className="mr-2 hidden rounded-full bg-[#E8F3E2] px-2.5 py-0.5 text-xs font-semibold text-[#1B4332] sm:inline-block">
+                  سوق التأجير والخدمات في مصر
+                </span>
+              </div>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab("browse")}
+              className={`rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
+                activeTab === "browse"
+                  ? "bg-[#E8F3E2] text-[#1B4332]"
+                  : "text-[#47554E] hover:bg-[#F3EFE8]"
+              }`}
+            >
+              تصفح الإعلانات
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("dashboard")}
+              className={`rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
+                activeTab === "dashboard"
+                  ? "bg-[#E8F3E2] text-[#1B4332]"
+                  : "text-[#47554E] hover:bg-[#F3EFE8]"
+              }`}
+            >
+              لوحة المُعلِن ({myListings.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAddModal(true)}
+              className="rounded-xl bg-[#1B4332] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#143326] sm:text-sm"
+            >
+              + أضف إعلانك
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {activeTab === "browse" ? (
+        <>
+          <section className="mx-auto max-w-6xl px-4 pt-6 pb-10 sm:px-6">
+            <div className="relative overflow-hidden rounded-3xl border border-[#DCE3DA] bg-[#1B4332] shadow-sm">
+              <div
+                className="absolute inset-0 bg-cover bg-left opacity-80"
+                style={{
+                  backgroundImage:
+                    "url('https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=1400&q=80')",
+                }}
+              />
+              <div className="absolute inset-0 bg-gradient-to-l from-[#1B4332] via-[#1B4332]/92 to-[#1B4332]/25" />
+
+              <div className="relative z-10 px-6 py-12 text-white sm:px-12 sm:py-16">
+                <div className="max-w-xl space-y-4">
+                  <span className="inline-block rounded-full border border-[#C8E6B8]/40 bg-[#153427]/80 px-3.5 py-1 text-xs font-bold text-[#C8E6B8]">
+                    من منطقتك، وفي متناولك
+                  </span>
+                  <h1 className="text-3xl font-extrabold leading-tight sm:text-5xl">
+                    كل اللي تحتاجه، للإيجار.
+                  </h1>
+                  <p className="text-sm leading-relaxed text-[#E9F2E6] sm:text-base">
+                    أجر من شقة لعطلة، لقاعة ومصور لفرحك، لفني أو مدرس أو محامي
+                    قريب منك. دوّر على اللي تحتاجه وتواصل مع المعلن مباشرة.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="relative z-20 mx-auto -mt-7 max-w-5xl rounded-2xl border border-[#E5DFD5] bg-white p-3 shadow-md sm:p-4">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-center">
+                <div className="md:col-span-6">
+                  <label className="mb-1 block text-[11px] font-bold text-[#5A6660]">
+                    البحث الذكي
+                  </label>
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="مثلاً: عايز مصور أفراح أو شقة مفروشة أو سباك..."
+                    className="w-full rounded-xl border border-[#DFD9CE] bg-[#FBF9F6] px-3.5 py-2.5 text-sm text-[#18221D] placeholder:text-[#8A948E] focus:border-[#1B4332] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="md:col-span-4">
+                  <label className="mb-1 block text-[11px] font-bold text-[#5A6660]">
+                    المحافظة
+                  </label>
+                  <select
+                    value={governorate}
+                    onChange={(e) => setGovernorate(e.target.value)}
+                    className="w-full rounded-xl border border-[#DFD9CE] bg-[#FBF9F6] px-3.5 py-2.5 text-sm font-semibold text-[#18221D] focus:border-[#1B4332] focus:bg-white focus:outline-none"
+                  >
+                    <option value="كل المحافظات">كل محافظات مصر</option>
+                    {EGYPT_GOVERNORATES.map((gov) => (
+                      <option key={gov} value={gov}>
+                        {gov}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-end gap-2 md:col-span-2 md:self-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setGovernorate("كل المحافظات");
+                      setSelectedCategory("all");
+                      setOnlyAvailable(false);
+                    }}
+                    className="w-full rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326]"
+                  >
+                    عرض الكل
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#F0ECE4] pt-3">
+                <span className="text-xs font-semibold text-[#68736D]">
+                  جرب بحث سريع:
+                </span>
+                {SUGGESTIONS.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setSearchQuery(item)}
+                    className="rounded-full bg-[#F4F1EA] px-3 py-1 text-xs font-semibold text-[#23382E] transition hover:bg-[#E4EFE0]"
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <main className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {CATEGORIES.map((cat) => {
+                  const active = selectedCategory === cat.key;
+                  return (
+                    <button
+                      key={cat.key}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat.key)}
+                      className={`rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
+                        active
+                          ? "bg-[#1B4332] text-white"
+                          : "border border-[#E4DEC9] bg-white text-[#23332B] hover:bg-[#F3EFE8]"
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#E4DEC9] bg-white px-3.5 py-2 text-xs font-bold text-[#23332B]">
+                <input
+                  type="checkbox"
+                  checked={onlyAvailable}
+                  onChange={(e) => setOnlyAvailable(e.target.checked)}
+                  className="accent-[#1B4332]"
+                />
+                المتاح الآن فقط
+              </label>
+            </div>
+
+            {loadingDb ? (
+              <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center text-sm font-bold text-[#1B4332]">
+                جاري تحميل الإعلانات...
+              </div>
+            ) : filteredListings.length === 0 ? (
+              <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center">
+                <p className="text-base font-bold text-[#1B4332]">
+                  مفيش إعلانات مطابقة للبحث الحالي
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setGovernorate("كل المحافظات");
+                    setSelectedCategory("all");
+                    setOnlyAvailable(false);
+                  }}
+                  className="mt-3 rounded-xl bg-[#1B4332] px-4 py-2 text-xs font-bold text-white"
+                >
+                  إعادة ضبط الفلاتر
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+                {filteredListings.map((item) => {
+                  const personCard = CATEGORY_FORM[item.category]?.kind === "person";
+                  return (
+                    <article
+                      key={item.id}
+                      className="flex flex-col justify-between rounded-2xl border border-[#E6E0D6] bg-white p-5 transition hover:border-[#BFD4C5]"
+                    >
+                      <div>
+                        <div className="mb-3 flex items-center justify-between gap-2">
+                          <span className="rounded-lg bg-[#EEF5EB] px-2.5 py-1 text-xs font-bold text-[#1B4332]">
+                            {item.categoryLabel}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                              item.available
+                                ? "bg-[#E6F4EA] text-[#1B4332]"
+                                : "bg-[#F7ECE8] text-[#8A3B2B]"
+                            }`}
+                          >
+                            {item.available
+                              ? personCard
+                                ? "متاح للحجز"
+                                : "متاح الآن"
+                              : personCard
+                              ? "غير متاح حالياً"
+                              : "مؤجر حالياً"}
+                          </span>
+                        </div>
+
+                        <h2 className="text-base font-extrabold leading-snug text-[#18221D]">
+                          {item.title}
+                        </h2>
+
+                        <p className="mt-2 text-xs font-medium text-[#5A6660]">
+                          {item.governorate} • {item.area}
+                        </p>
+
+                        <p className="mt-3 rounded-xl bg-[#FBF9F6] p-2.5 text-xs leading-relaxed text-[#384740]">
+                          {item.highlight}
+                        </p>
+                      </div>
+
+                      <div className="mt-5 border-t border-[#F0ECE4] pt-4">
+                        <div className="mb-3 flex items-baseline justify-between">
+                          <div>
+                            <span className="text-lg font-extrabold text-[#1B4332]">
+                              {item.price}
+                            </span>{" "}
+                            <span className="text-xs font-semibold text-[#5A6660]">
+                              {item.unit}
+                            </span>
+                          </div>
+                          <span className="text-xs font-semibold text-[#47554E]">
+                            {item.provider} {item.verified ? "✓" : ""}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <a
+                            href={`https://wa.me/${item.phone}?text=${encodeURIComponent(
+                              `مرحباً، أستفسر عن إعلان: ${item.title} على منصة إيجار`
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => handleWhatsappClick(item.id)}
+                            className="flex-1 rounded-xl bg-[#1B4332] px-3 py-2 text-center text-xs font-bold text-white transition hover:bg-[#143326]"
+                          >
+                            تواصل واتساب
+                          </a>
+                          <a
+                            href={`tel:+${item.phone}`}
+                            className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-3 py-2 text-xs font-bold text-[#18221D] transition hover:bg-[#F0ECE4]"
+                          >
+                            اتصال
+                          </a>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </main>
+        </>
+      ) : (
+        <main className="mx-auto max-w-6xl px-4 py-8 pb-16 sm:px-6">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-extrabold text-[#1B4332]">
+                لوحة تحكم المُعلِن
+              </h1>
+              <p className="mt-1 text-sm text-[#5A6660]">{dbStatus}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAddModal(true)}
+              className="rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#143326]"
+            >
+              + إضافة إعلان جديد
+            </button>
+          </div>
+
+          <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="rounded-2xl border border-[#E6E0D6] bg-white p-5">
+              <p className="text-xs font-bold text-[#5A6660]">إعلاناتك النشطة</p>
+              <p className="mt-2 text-3xl font-extrabold text-[#1B4332]">
+                {myListings.length}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[#E6E0D6] bg-white p-5">
+              <p className="text-xs font-bold text-[#5A6660]">
+                إجمالي المشاهدات
+              </p>
+              <p className="mt-2 text-3xl font-extrabold text-[#1B4332]">
+                {totalViews}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[#E6E0D6] bg-white p-5">
+              <p className="text-xs font-bold text-[#5A6660]">
+                نقرات التواصل (واتساب)
+              </p>
+              <p className="mt-2 text-3xl font-extrabold text-[#1B4332]">
+                {totalLeads}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {myListings.map((item) => {
+              const personCard = CATEGORY_FORM[item.category]?.kind === "person";
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E6E0D6] bg-white p-5 sm:flex-row sm:items-center"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-lg bg-[#EEF5EB] px-2.5 py-0.5 text-xs font-bold text-[#1B4332]">
+                        {item.categoryLabel}
+                      </span>
+                      <span className="text-xs text-[#5A6660]">
+                        {item.governorate} • {item.area}
+                      </span>
+                    </div>
+                    <h3 className="text-base font-extrabold text-[#18221D]">
+                      {item.title}
+                    </h3>
+                    <p className="text-xs font-semibold text-[#47554E]">
+                      السعر: {item.price} {item.unit} • المشاهدات: {item.views} •
+                      طلبات واتساب: {item.whatsappClicks}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleAvailability(item.id)}
+                      className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+                        item.available
+                          ? "bg-[#E6F4EA] text-[#1B4332] hover:bg-[#D5ECDC]"
+                          : "bg-[#F7ECE8] text-[#8A3B2B] hover:bg-[#EFE0DA]"
+                      }`}
+                    >
+                      {item.available
+                        ? personCard
+                          ? "الحالة: متاح للحجز (اضغط لإيقافه)"
+                          : "الحالة: متاح (اضغط لتحويله لمؤجر)"
+                        : personCard
+                        ? "الحالة: غير متاح (اضغط لإتاحته)"
+                        : "الحالة: مؤجر (اضغط لإتاحته)"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteListing(item.id)}
+                      className="rounded-xl border border-[#E6D5D0] px-3 py-2 text-xs font-bold text-[#8A3B2B] hover:bg-[#FDF6F4]"
+                    >
+                      حذف
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </main>
+      )}
+
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-[#1B4332]">
+                {isPerson ? "أضف خدمتك على إيجار" : "أضف إعلانك على إيجار"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="rounded-lg px-2.5 py-1 text-sm font-bold text-[#5A6660] hover:bg-[#F3EFE8]"
+              >
+                إغلاق
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateListing} className="space-y-3.5">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#384740]">
+                    القسم
+                  </label>
+                  <select
+                    value={newCategory}
+                    onChange={(e) =>
+                      handleCategoryChange(e.target.value as RealCategory)
+                    }
+                    className={`${inputCls} font-semibold`}
+                  >
+                    {CATEGORIES.filter((c) => c.key !== "all").map((c) => (
+                      <option key={c.key} value={c.key}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#384740]">
+                    المحافظة
+                  </label>
+                  <select
+                    value={newGov}
+                    onChange={(e) => setNewGov(e.target.value)}
+                    className={`${inputCls} font-semibold`}
+                  >
+                    {EGYPT_GOVERNORATES.map((gov) => (
+                      <option key={gov} value={gov}>
+                        {gov}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* الاسم: يتغير حسب القسم (اسم المدرس / المصور / المحامي ...) */}
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  {formCfg.providerLabel}
+                </label>
+                <input
+                  type="text"
+                  value={newProvider}
+                  onChange={(e) => setNewProvider(e.target.value)}
+                  placeholder={formCfg.providerPlaceholder}
+                  className={inputCls}
+                />
+              </div>
+
+              {/* حقول خاصة بمقدمي الخدمات فقط */}
+              {isPerson && (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#384740]">
+                        {formCfg.specialtyLabel}
+                      </label>
+                      <input
+                        type="text"
+                        value={newSpecialty}
+                        onChange={(e) => setNewSpecialty(e.target.value)}
+                        placeholder={formCfg.specialtyPlaceholder}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#384740]">
+                        سنوات الخبرة
+                      </label>
+                      <select
+                        value={newExperience}
+                        onChange={(e) => setNewExperience(e.target.value)}
+                        className={`${inputCls} font-semibold`}
+                      >
+                        {EXPERIENCE_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt || "اختر..."}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold text-[#384740]">
+                      {formCfg.modesLabel}
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      {formCfg.modes?.map((mode) => {
+                        const on = newModes.includes(mode);
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => toggleMode(mode)}
+                            className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+                              on
+                                ? "border-[#1B4332] bg-[#1B4332] text-white"
+                                : "border-[#DFD9CE] bg-[#FBF9F6] text-[#384740] hover:bg-[#F0ECE4]"
+                            }`}
+                          >
+                            {mode}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#384740]">
+                    {formCfg.areaLabel}
+                  </label>
+                  <input
+                    type="text"
+                    value={newArea}
+                    onChange={(e) => setNewArea(e.target.value)}
+                    placeholder="مثال: شارع سيتي"
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#384740]">
+                    السعر (جنيه)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={newPrice}
+                    onChange={(e) => setNewPrice(e.target.value)}
+                    placeholder="مثلاً: 200"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  وحدة السعر
+                </label>
+                <select
+                  value={newUnit}
+                  onChange={(e) => setNewUnit(e.target.value)}
+                  className={`${inputCls} font-semibold`}
+                >
+                  {formCfg.units.map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  رقم الواتساب للتواصل (بصيغة دولية مثل 2010...)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  عنوان الإعلان {isPerson && "(اختياري)"}
+                </label>
+                <input
+                  type="text"
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder={formCfg.titlePlaceholder}
+                  className={inputCls}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  {isPerson ? "نبذة عنك وعن خدمتك" : "اكتب تفاصيل إعلانك بالعامية"}
+                </label>
+                <textarea
+                  rows={3}
+                  value={newNotes}
+                  onChange={(e) => setNewNotes(e.target.value)}
+                  placeholder={formCfg.notesPlaceholder}
+                  className={inputCls}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleAiEnhance}
+                className="w-full rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-4 py-2 text-xs font-extrabold text-[#1B4332] transition hover:bg-[#DFEDE0]"
+              >
+                صياغة وتحسين الإعلان بالذكاء الاصطناعي
+              </button>
+
+              {aiDraft && (
+                <div className="rounded-xl bg-[#FBF9F6] p-3 text-xs leading-relaxed text-[#23382E]">
+                  {aiDraft}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
+              >
+                {submitting ? "جاري الحفظ..." : "نشر الإعلان الآن"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
