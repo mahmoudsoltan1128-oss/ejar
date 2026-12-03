@@ -489,11 +489,13 @@ const stars = (avg: number) => {
 };
 
 export default function HomePage() {
-  // حالة المستخدم وتسجيل الدخول
+  // حالة المستخدم وتسجيل الدخول واستعادة كلمة المرور
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [authMode, setAuthMode] = useState<"login" | "signup" | "forgot">(
+    "login"
+  );
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authError, setAuthError] = useState("");
@@ -502,6 +504,12 @@ export default function HomePage() {
   const [pendingAction, setPendingAction] = useState<
     "dashboard" | "add" | null
   >(null);
+
+  // نافذة تعيين كلمة مرور جديدة عند الضغط على رابط الإيميل
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [newPasswordInput, setNewPasswordInput] = useState("");
+  const [resetError, setResetError] = useState("");
+  const [resetLoading, setResetLoading] = useState(false);
 
   const [activeTab, setActiveTab] = useState<"browse" | "dashboard">("browse");
   const [listings, setListings] = useState<Listing[]>([]);
@@ -559,6 +567,7 @@ export default function HomePage() {
 
   const openAuthForAction = (action: "dashboard" | "add" | null) => {
     setPendingAction(action);
+    setAuthMode("login");
     setAuthError("");
     setAuthMessage("");
     setShowAuthModal(true);
@@ -586,8 +595,36 @@ export default function HomePage() {
     if (authLoading) return;
 
     const cleanEmail = authEmail.trim();
-    if (!cleanEmail || !authPassword.trim()) {
-      setAuthError("اكتب البريد الإلكتروني وكلمة المرور");
+    if (!cleanEmail) {
+      setAuthError("اكتب البريد الإلكتروني");
+      return;
+    }
+
+    // حالة نسيان كلمة المرور
+    if (authMode === "forgot") {
+      setAuthError("");
+      setAuthMessage("");
+      setAuthLoading(true);
+
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo:
+          typeof window !== "undefined" ? window.location.origin : undefined,
+      });
+
+      setAuthLoading(false);
+      if (error) {
+        setAuthError("تعذر إرسال الرابط: " + error.message);
+        return;
+      }
+
+      setAuthMessage(
+        "تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني. افتح الرسالة واضغط على الرابط لتعيين كلمة مرور جديدة."
+      );
+      return;
+    }
+
+    if (!authPassword.trim()) {
+      setAuthError("اكتب كلمة المرور");
       return;
     }
 
@@ -655,6 +692,34 @@ export default function HomePage() {
         setAuthMode("login");
       }
     }
+  };
+
+  const handleUpdatePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (resetLoading) return;
+
+    if (newPasswordInput.trim().length < 6) {
+      setResetError("كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف");
+      return;
+    }
+
+    setResetError("");
+    setResetLoading(true);
+
+    const { error } = await supabase.auth.updateUser({
+      password: newPasswordInput.trim(),
+    });
+
+    setResetLoading(false);
+    if (error) {
+      setResetError("تعذر تحديث كلمة المرور: " + error.message);
+      return;
+    }
+
+    setNewPasswordInput("");
+    setShowResetModal(false);
+    setActiveTab("dashboard");
+    setDbStatus("تم تحديث كلمة المرور بنجاح وأنت مسجل الدخول الآن");
   };
 
   const handleSignOut = async () => {
@@ -776,7 +841,7 @@ export default function HomePage() {
     loadInitialData();
 
     const { data: authListener } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
+      (event, session) => {
         if (!active) return;
         const nextUid = session?.user?.id ?? null;
         const nextEmail = session?.user?.email ?? null;
@@ -790,6 +855,14 @@ export default function HomePage() {
             ),
           }))
         );
+
+        // فتح نافذة كلمة المرور الجديدة عند العودة من رابط الإيميل
+        if (event === "PASSWORD_RECOVERY") {
+          setShowAuthModal(false);
+          setResetError("");
+          setNewPasswordInput("");
+          setShowResetModal(true);
+        }
       }
     );
 
@@ -1814,7 +1887,7 @@ export default function HomePage() {
         </main>
       )}
 
-      {/* نافذة تسجيل الدخول وإنشاء حساب للمعلنين */}
+      {/* نافذة تسجيل الدخول وإنشاء حساب واستعادة كلمة المرور */}
       {showAuthModal && (
         <div
           onClick={() => {
@@ -1832,10 +1905,14 @@ export default function HomePage() {
                 <h3 className="text-lg font-extrabold text-[#1B4332]">
                   {authMode === "login"
                     ? "تسجيل دخول المُعلِن"
-                    : "إنشاء حساب مُعلِن جديد"}
+                    : authMode === "signup"
+                    ? "إنشاء حساب مُعلِن جديد"
+                    : "استعادة كلمة المرور"}
                 </h3>
                 <p className="mt-0.5 text-xs text-[#5A6660]">
-                  أدِر إعلاناتك وتابع المشاهدات وطلبات التواصل بأمان.
+                  {authMode === "forgot"
+                    ? "اكتب بريدك الإلكتروني وهنبعتلك رابط لتعيين كلمة مرور جديدة."
+                    : "أدِر إعلاناتك وتابع المشاهدات وطلبات التواصل بأمان."}
                 </p>
               </div>
               <button
@@ -1850,36 +1927,40 @@ export default function HomePage() {
               </button>
             </div>
 
-            <div className="mb-4 grid grid-cols-2 gap-2 rounded-xl bg-[#F4F1EA] p-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode("login");
-                  setAuthError("");
-                }}
-                className={`rounded-lg py-2 text-xs font-bold transition ${
-                  authMode === "login"
-                    ? "bg-white text-[#1B4332] shadow-xs"
-                    : "text-[#5A6660]"
-                }`}
-              >
-                تسجيل الدخول
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode("signup");
-                  setAuthError("");
-                }}
-                className={`rounded-lg py-2 text-xs font-bold transition ${
-                  authMode === "signup"
-                    ? "bg-white text-[#1B4332] shadow-xs"
-                    : "text-[#5A6660]"
-                }`}
-              >
-                حساب جديد
-              </button>
-            </div>
+            {authMode !== "forgot" && (
+              <div className="mb-4 grid grid-cols-2 gap-2 rounded-xl bg-[#F4F1EA] p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode("login");
+                    setAuthError("");
+                    setAuthMessage("");
+                  }}
+                  className={`rounded-lg py-2 text-xs font-bold transition ${
+                    authMode === "login"
+                      ? "bg-white text-[#1B4332] shadow-xs"
+                      : "text-[#5A6660]"
+                  }`}
+                >
+                  تسجيل الدخول
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode("signup");
+                    setAuthError("");
+                    setAuthMessage("");
+                  }}
+                  className={`rounded-lg py-2 text-xs font-bold transition ${
+                    authMode === "signup"
+                      ? "bg-white text-[#1B4332] shadow-xs"
+                      : "text-[#5A6660]"
+                  }`}
+                >
+                  حساب جديد
+                </button>
+              </div>
+            )}
 
             <form onSubmit={handleAuthSubmit} className="space-y-3.5">
               <div>
@@ -1896,19 +1977,36 @@ export default function HomePage() {
                 />
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-bold text-[#384740]">
-                  كلمة المرور
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="6 أحرف أو أكثر"
-                  className={inputCls}
-                />
-              </div>
+              {authMode !== "forgot" && (
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs font-bold text-[#384740]">
+                      كلمة المرور
+                    </label>
+                    {authMode === "login" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthMode("forgot");
+                          setAuthError("");
+                          setAuthMessage("");
+                        }}
+                        className="text-xs font-bold text-[#1B4332] hover:underline"
+                      >
+                        هل نسيت كلمة السر؟
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="password"
+                    required
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="6 أحرف أو أكثر"
+                    className={inputCls}
+                  />
+                </div>
+              )}
 
               {authMessage && (
                 <p className="rounded-xl bg-[#E6F4EA] p-2.5 text-xs font-bold text-[#1B4332]">
@@ -1928,10 +2026,70 @@ export default function HomePage() {
                 className="w-full rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
               >
                 {authLoading
-                  ? "جاري التحقق..."
+                  ? "جاري التنفيذ..."
                   : authMode === "login"
                   ? "دخول"
-                  : "إنشاء الحساب"}
+                  : authMode === "signup"
+                  ? "إنشاء الحساب"
+                  : "إرسال رابط الاستعادة"}
+              </button>
+
+              {authMode === "forgot" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode("login");
+                    setAuthError("");
+                    setAuthMessage("");
+                  }}
+                  className="w-full text-center text-xs font-bold text-[#5A6660] hover:text-[#1B4332]"
+                >
+                  ← الرجوع لتسجيل الدخول
+                </button>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* نافذة تعيين كلمة مرور جديدة بعد فتح رابط الإيميل */}
+      {showResetModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <h3 className="text-lg font-extrabold text-[#1B4332]">
+              تعيين كلمة مرور جديدة
+            </h3>
+            <p className="mt-1 text-xs text-[#5A6660]">
+              اكتب كلمة المرور الجديدة لحسابك على منصة إيجار.
+            </p>
+
+            <form onSubmit={handleUpdatePassword} className="mt-4 space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  كلمة المرور الجديدة
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={newPasswordInput}
+                  onChange={(e) => setNewPasswordInput(e.target.value)}
+                  placeholder="6 أحرف أو أكثر"
+                  className={inputCls}
+                />
+              </div>
+
+              {resetError && (
+                <p className="rounded-xl bg-[#F7ECE8] p-2.5 text-xs font-bold text-[#8A3B2B]">
+                  {resetError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={resetLoading}
+                className="w-full rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
+              >
+                {resetLoading ? "جاري الحفظ..." : "حفظ كلمة المرور والدخول"}
               </button>
             </form>
           </div>
