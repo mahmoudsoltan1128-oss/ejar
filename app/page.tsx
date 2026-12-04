@@ -127,7 +127,6 @@ const CATEGORIES: {
   { key: "services", label: "خدمات ومعدات", group: "rent", icon: "🧰" },
 ];
 
-/** الأقسام اللي تظهر مباشرة في الشريط، والباقي في نافذة «كل الأقسام» */
 const RENT_QUICK: RealCategory[] = [
   "realestate",
   "vehicles",
@@ -400,10 +399,6 @@ const CATEGORY_FORM: Record<RealCategory, CategoryFormConfig> = {
   },
 };
 
-/**
- * كلمات مرتبطة بالأقسام الجديدة لتحسين البحث.
- * لإضافة كلمة بحث لأي قسم، أضفها هنا فقط.
- */
 const CATEGORY_HINTS: Partial<Record<RealCategory, string>> = {
   appliances: "ثلاجة تلاجة غسالة تكييف مكيف شاشة تلفزيون لابتوب كمبيوتر اثاث أثاث انتريه فريزر مكنسة",
   construction: "حفار لودر ونش كرين رافعة خلاطة خرسانة سقالة مولد كمبروسر ضاغط معدات بناء",
@@ -505,7 +500,7 @@ export default function HomePage() {
     "dashboard" | "add" | null
   >(null);
 
-  // نافذة تعيين كلمة مرور جديدة عند الضغط على رابط الإيميل
+  // نافذة تعيين كلمة مرور جديدة
   const [showResetModal, setShowResetModal] = useState(false);
   const [newPasswordInput, setNewPasswordInput] = useState("");
   const [resetError, setResetError] = useState("");
@@ -532,7 +527,9 @@ export default function HomePage() {
   // نافذة معاينة تفاصيل الإعلان
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
 
+  // نافذة إضافة أو تعديل إعلان
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingListing, setEditingListing] = useState<Listing | null>(null);
   const [newTitle, setNewTitle] = useState("");
   const [newCategory, setNewCategory] = useState<RealCategory>("realestate");
   const [newGov, setNewGov] = useState("أسيوط");
@@ -546,6 +543,7 @@ export default function HomePage() {
   // رفع الصورة ومعاينتها
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string>("");
+  const [removeExistingImage, setRemoveExistingImage] = useState(false);
 
   // حقول مقدمي الخدمات
   const [newProvider, setNewProvider] = useState("");
@@ -564,6 +562,27 @@ export default function HomePage() {
 
   const formCfg = CATEGORY_FORM[newCategory];
   const isPerson = formCfg.kind === "person";
+
+  const resetListingForm = () => {
+    setEditingListing(null);
+    setNewTitle("");
+    setNewCategory("realestate");
+    setNewGov("أسيوط");
+    setNewArea("");
+    setNewPrice("");
+    setNewUnit(CATEGORY_FORM.realestate.units[0]);
+    setNewPhone("");
+    setNewNotes("");
+    setAiDraft("");
+    setNewProvider("");
+    setNewSpecialty("");
+    setNewExperience("");
+    setNewModes([]);
+    setImageFile(null);
+    setImagePreview("");
+    setRemoveExistingImage(false);
+    setAddError("");
+  };
 
   const openAuthForAction = (action: "dashboard" | "add" | null) => {
     setPendingAction(action);
@@ -586,6 +605,30 @@ export default function HomePage() {
       openAuthForAction("add");
       return;
     }
+    resetListingForm();
+    setShowAddModal(true);
+  };
+
+  const handleOpenEditModal = (item: Listing) => {
+    if (!userId || !item.isMine) return;
+    setEditingListing(item);
+    setNewCategory(item.category);
+    setNewGov(item.governorate);
+    setNewArea(item.area);
+    setNewPrice(item.price === "حسب الاتفاق" ? "" : item.price);
+    const catUnits = CATEGORY_FORM[item.category].units;
+    setNewUnit(catUnits.includes(item.unit) ? item.unit : catUnits[0]);
+    setNewPhone(item.phone);
+    setNewProvider(item.provider);
+    setNewTitle(item.title);
+    setNewNotes(item.highlight);
+    setNewSpecialty("");
+    setNewExperience("");
+    setNewModes([]);
+    setAiDraft("");
+    setImageFile(null);
+    setImagePreview(item.imageUrl || "");
+    setRemoveExistingImage(false);
     setAddError("");
     setShowAddModal(true);
   };
@@ -600,7 +643,6 @@ export default function HomePage() {
       return;
     }
 
-    // حالة نسيان كلمة المرور
     if (authMode === "forgot") {
       setAuthError("");
       setAuthMessage("");
@@ -658,6 +700,7 @@ export default function HomePage() {
       if (pendingAction === "dashboard") {
         setActiveTab("dashboard");
       } else if (pendingAction === "add") {
+        resetListingForm();
         setShowAddModal(true);
       }
       setPendingAction(null);
@@ -682,6 +725,7 @@ export default function HomePage() {
         if (pendingAction === "dashboard") {
           setActiveTab("dashboard");
         } else if (pendingAction === "add") {
+          resetListingForm();
           setShowAddModal(true);
         }
         setPendingAction(null);
@@ -746,11 +790,7 @@ export default function HomePage() {
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] || null;
-    if (!file) {
-      setImageFile(null);
-      setImagePreview("");
-      return;
-    }
+    if (!file) return;
 
     if (file.size > 5 * 1024 * 1024) {
       setAddError("حجم الصورة كبير، اختر صورة أقل من 5 ميجابايت");
@@ -759,6 +799,7 @@ export default function HomePage() {
 
     setAddError("");
     setImageFile(file);
+    setRemoveExistingImage(false);
     setImagePreview(URL.createObjectURL(file));
   };
 
@@ -856,7 +897,6 @@ export default function HomePage() {
           }))
         );
 
-        // فتح نافذة كلمة المرور الجديدة عند العودة من رابط الإيميل
         if (event === "PASSWORD_RECOVERY") {
           setShowAuthModal(false);
           setResetError("");
@@ -910,7 +950,7 @@ export default function HomePage() {
     );
   };
 
-  const handleCreateListing = async (e: React.FormEvent) => {
+  const handleSaveListing = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!userId) {
       openAuthForAction("add");
@@ -933,7 +973,12 @@ export default function HomePage() {
     setAddError("");
     setSubmitting(true);
 
-    let uploadedImageUrl: string | undefined;
+    let finalImageUrl: string | null = editingListing?.imageUrl ?? null;
+
+    if (removeExistingImage) {
+      finalImageUrl = null;
+    }
+
     if (imageFile) {
       const uploadRes = await uploadListingImage(imageFile);
       if (uploadRes.error) {
@@ -941,7 +986,19 @@ export default function HomePage() {
         setSubmitting(false);
         return;
       }
-      uploadedImageUrl = uploadRes.url;
+      finalImageUrl = uploadRes.url ?? null;
+    }
+
+    // حذف الصورة القديمة من التخزين لو تم استبدالها أو إزالتها أثناء التعديل
+    if (
+      editingListing?.imageUrl &&
+      editingListing.imageUrl !== finalImageUrl &&
+      editingListing.imageUrl.includes("/listing-images/")
+    ) {
+      const oldPath = editingListing.imageUrl.split("/listing-images/")[1];
+      if (oldPath) {
+        await supabase.storage.from("listing-images").remove([oldPath]);
+      }
     }
 
     const catObj =
@@ -955,59 +1012,91 @@ export default function HomePage() {
     const finalHighlight =
       aiDraft || buildHighlight() || "إعلان جديد مضاف حديثاً • تواصل مباشر";
 
-    const payload = {
-      title: finalTitle,
-      category: newCategory,
-      category_label: catObj.label,
-      governorate: newGov,
-      area: finalArea,
-      price: finalPrice,
-      unit: finalUnit,
-      verified: true,
-      available: true,
-      provider: finalProvider,
-      phone: finalPhone,
-      highlight: finalHighlight,
-      image_url: uploadedImageUrl ?? null,
-      views: 1,
-      whatsapp_clicks: 0,
-      user_id: userId,
-    };
+    if (editingListing) {
+      const updatePayload = {
+        title: finalTitle,
+        category: newCategory,
+        category_label: catObj.label,
+        governorate: newGov,
+        area: finalArea,
+        price: finalPrice,
+        unit: finalUnit,
+        provider: finalProvider,
+        phone: finalPhone,
+        highlight: finalHighlight,
+        image_url: finalImageUrl,
+      };
 
-    const { data, error } = await supabase
-      .from("listings")
-      .insert(payload)
-      .select()
-      .single();
+      const { data, error } = await supabase
+        .from("listings")
+        .update(updatePayload)
+        .eq("id", editingListing.id)
+        .eq("user_id", userId)
+        .select()
+        .single();
 
-    if (error || !data) {
-      setAddError(
-        "ما قدرناش نحفظ إعلانك. راجع النت وحاول تاني" +
-          (error ? ` (${error.message})` : "")
+      if (error || !data) {
+        setAddError(
+          "ما قدرناش نحفظ التعديلات. راجع النت وحاول تاني" +
+            (error ? ` (${error.message})` : "")
+        );
+        setSubmitting(false);
+        return;
+      }
+
+      const updated = mapDbRowToListing(
+        data as Record<string, unknown>,
+        userId
       );
-      setSubmitting(false);
-      return;
+      setListings((prev) =>
+        prev.map((item) => (item.id === editingListing.id ? updated : item))
+      );
+      setDbStatus("تم تحديث الإعلان بنجاح");
+    } else {
+      const insertPayload = {
+        title: finalTitle,
+        category: newCategory,
+        category_label: catObj.label,
+        governorate: newGov,
+        area: finalArea,
+        price: finalPrice,
+        unit: finalUnit,
+        verified: true,
+        available: true,
+        provider: finalProvider,
+        phone: finalPhone,
+        highlight: finalHighlight,
+        image_url: finalImageUrl,
+        views: 1,
+        whatsapp_clicks: 0,
+        user_id: userId,
+      };
+
+      const { data, error } = await supabase
+        .from("listings")
+        .insert(insertPayload)
+        .select()
+        .single();
+
+      if (error || !data) {
+        setAddError(
+          "ما قدرناش نحفظ إعلانك. راجع النت وحاول تاني" +
+            (error ? ` (${error.message})` : "")
+        );
+        setSubmitting(false);
+        return;
+      }
+
+      const saved = mapDbRowToListing(
+        data as Record<string, unknown>,
+        userId
+      );
+      setListings((prev) => [saved, ...prev]);
+      setLoadError("");
+      setDbStatus("تم حفظ الإعلان في Supabase بنجاح");
     }
 
-    const saved = mapDbRowToListing(
-      data as Record<string, unknown>,
-      userId
-    );
-    setListings((prev) => [saved, ...prev]);
-    setLoadError("");
-    setDbStatus("تم حفظ الإعلان في Supabase بنجاح");
-
-    setNewTitle("");
-    setNewPrice("");
-    setNewPhone("");
-    setNewNotes("");
-    setAiDraft("");
-    setNewProvider("");
-    setNewSpecialty("");
-    setNewExperience("");
-    setNewModes([]);
-    setImageFile(null);
-    setImagePreview("");
+    resetListingForm();
     setSubmitting(false);
     setShowAddModal(false);
     setActiveTab("dashboard");
@@ -1022,15 +1111,14 @@ export default function HomePage() {
       prev.map((x) => (x.id === item.id ? updatedItem : x))
     );
 
-    await supabase
-      .from("listings")
-      .update({ views: nextViews })
-      .eq("id", item.id);
+    await supabase.rpc("increment_listing_views", {
+      listing_id_input: item.id,
+    });
   };
 
   const toggleAvailability = async (id: number) => {
     const target = listings.find((item) => item.id === id);
-    if (!target || !target.isMine) return;
+    if (!target || !target.isMine || !userId) return;
     const nextAvailable = !target.available;
 
     setListings((prev) =>
@@ -1042,12 +1130,13 @@ export default function HomePage() {
     await supabase
       .from("listings")
       .update({ available: nextAvailable })
-      .eq("id", id);
+      .eq("id", id)
+      .eq("user_id", userId);
   };
 
   const deleteListing = async (id: number) => {
     const target = listings.find((item) => item.id === id);
-    if (!target || !target.isMine) return;
+    if (!target || !target.isMine || !userId) return;
 
     setListings((prev) => prev.filter((item) => item.id !== id));
 
@@ -1058,7 +1147,11 @@ export default function HomePage() {
       }
     }
 
-    await supabase.from("listings").delete().eq("id", id);
+    await supabase
+      .from("listings")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", userId);
   };
 
   const handleWhatsappClick = async (id: number) => {
@@ -1072,10 +1165,9 @@ export default function HomePage() {
       )
     );
 
-    await supabase
-      .from("listings")
-      .update({ whatsapp_clicks: nextClicks })
-      .eq("id", id);
+    await supabase.rpc("increment_whatsapp_clicks", {
+      listing_id_input: id,
+    });
   };
 
   const statsFor = (id: number) => {
@@ -1189,7 +1281,6 @@ export default function HomePage() {
   });
 
   const filteredListings = listings.filter((item) => {
-    // لو فيه بحث بنبحث في الكل (تأجير + خدمات)، غير كده بنلتزم بالتبويب
     const hasQuery = searchQuery.trim().length > 0;
     const matchesCategory =
       selectedCategory === "all"
@@ -1857,6 +1948,13 @@ export default function HomePage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      onClick={() => handleOpenEditModal(item)}
+                      className="rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-3.5 py-2 text-xs font-bold text-[#1B4332] transition hover:bg-[#DFEDE0]"
+                    >
+                      تعديل
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => toggleAvailability(item.id)}
                       className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
                         item.available
@@ -2255,18 +2353,23 @@ export default function HomePage() {
         </div>
       )}
 
+      {/* نافذة إضافة أو تعديل إعلان */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-[#1B4332]">
-                {isPerson ? "أضف خدمتك على إيجار" : "أضف إعلانك على إيجار"}
+                {editingListing
+                  ? "تعديل بيانات الإعلان"
+                  : isPerson
+                  ? "أضف خدمتك على إيجار"
+                  : "أضف إعلانك على إيجار"}
               </h3>
               <button
                 type="button"
                 onClick={() => {
                   setShowAddModal(false);
-                  setAddError("");
+                  resetListingForm();
                 }}
                 className="rounded-lg px-2.5 py-1 text-sm font-bold text-[#5A6660] hover:bg-[#F3EFE8]"
               >
@@ -2274,7 +2377,7 @@ export default function HomePage() {
               </button>
             </div>
 
-            <form onSubmit={handleCreateListing} className="space-y-3.5">
+            <form onSubmit={handleSaveListing} className="space-y-3.5">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-[#384740]">
@@ -2337,7 +2440,7 @@ export default function HomePage() {
                 />
               </div>
 
-              {isPerson && (
+              {isPerson && !editingListing && (
                 <>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
@@ -2513,16 +2616,28 @@ export default function HomePage() {
                       alt="معاينة الصورة"
                       className="h-36 w-full object-cover"
                     />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setImageFile(null);
-                        setImagePreview("");
-                      }}
-                      className="absolute top-2 left-2 rounded-lg bg-black/70 px-2.5 py-1 text-xs font-bold text-white"
-                    >
-                      إزالة الصورة
-                    </button>
+                    <div className="absolute top-2 left-2 flex gap-1.5">
+                      <label className="cursor-pointer rounded-lg bg-[#1B4332]/90 px-2.5 py-1 text-xs font-bold text-white">
+                        تغيير الصورة
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleImageSelect}
+                          className="hidden"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImageFile(null);
+                          setImagePreview("");
+                          setRemoveExistingImage(true);
+                        }}
+                        className="rounded-lg bg-black/70 px-2.5 py-1 text-xs font-bold text-white"
+                      >
+                        إزالة
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -2580,7 +2695,11 @@ export default function HomePage() {
                 disabled={submitting}
                 className="w-full rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
               >
-                {submitting ? "جاري رفع الصورة والحفظ..." : "نشر الإعلان الآن"}
+                {submitting
+                  ? "جاري الحفظ..."
+                  : editingListing
+                  ? "حفظ التعديلات"
+                  : "نشر الإعلان الآن"}
               </button>
             </form>
           </div>
