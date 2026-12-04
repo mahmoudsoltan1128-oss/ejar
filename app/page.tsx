@@ -3,6 +3,16 @@
 import React, { useEffect, useState } from "react";
 import { supabase } from "./lib/supabase";
 
+// البريد الإلكتروني الخاص بصلاحية الأدمن الكاملة من المتصفح
+const ADMIN_EMAIL = "mahmoudsoltan1128@gmail.com";
+
+function isAdminEmail(email: string | null | undefined): boolean {
+  const adminClean = ADMIN_EMAIL.trim().toLowerCase();
+  const currentClean = (email ?? "").trim().toLowerCase();
+  if (!adminClean || !currentClean) return false;
+  return currentClean === adminClean;
+}
+
 type CategoryKey =
   | "all"
   | "realestate"
@@ -499,9 +509,10 @@ const stars = (avg: number) => {
 };
 
 export default function HomePage() {
-  // حالة المستخدم وتسجيل الدخول واستعادة كلمة المرور
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const isAdmin = isAdminEmail(userEmail);
+
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup" | "forgot">(
     "login"
@@ -515,13 +526,11 @@ export default function HomePage() {
     "dashboard" | "add" | null
   >(null);
 
-  // نافذة تعيين كلمة مرور جديدة
   const [showResetModal, setShowResetModal] = useState(false);
   const [newPasswordInput, setNewPasswordInput] = useState("");
   const [resetError, setResetError] = useState("");
   const [resetLoading, setResetLoading] = useState(false);
 
-  // بيانات ملف المُعلِن المحفوظة
   const [profileName, setProfileName] = useState("");
   const [profileGov, setProfileGov] = useState("أسيوط");
   const [profileArea, setProfileArea] = useState("");
@@ -530,6 +539,11 @@ export default function HomePage() {
   const [profileFeedback, setProfileFeedback] = useState("");
 
   const [activeTab, setActiveTab] = useState<"browse" | "dashboard">("browse");
+  const [dashboardFilter, setDashboardFilter] = useState<"mine" | "all">(
+    "mine"
+  );
+  const [adminSearch, setAdminSearch] = useState("");
+
   const [listings, setListings] = useState<Listing[]>([]);
   const [loadError, setLoadError] = useState("");
   const [addError, setAddError] = useState("");
@@ -548,10 +562,8 @@ export default function HomePage() {
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>("newest");
 
-  // نافذة معاينة تفاصيل الإعلان
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
 
-  // نافذة إضافة أو تعديل إعلان
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingListing, setEditingListing] = useState<Listing | null>(null);
   const [newTitle, setNewTitle] = useState("");
@@ -564,18 +576,15 @@ export default function HomePage() {
   const [newNotes, setNewNotes] = useState("");
   const [aiDraft, setAiDraft] = useState("");
 
-  // رفع الصورة ومعاينتها
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string>("");
   const [removeExistingImage, setRemoveExistingImage] = useState(false);
 
-  // حقول مقدمي الخدمات
   const [newProvider, setNewProvider] = useState("");
   const [newSpecialty, setNewSpecialty] = useState("");
   const [newExperience, setNewExperience] = useState("");
   const [newModes, setNewModes] = useState<string[]>([]);
 
-  // التقييمات
   const [reviews, setReviews] = useState<Review[]>([]);
   const [reviewTarget, setReviewTarget] = useState<Listing | null>(null);
   const [reviewRating, setReviewRating] = useState(0);
@@ -586,6 +595,9 @@ export default function HomePage() {
 
   const formCfg = CATEGORY_FORM[newCategory];
   const isPerson = formCfg.kind === "person";
+
+  const canManageItem = (item: Listing) =>
+    Boolean(userId && (item.isMine || isAdmin));
 
   const loadAdvertiserProfile = async (uid: string) => {
     const { data } = await supabase
@@ -688,7 +700,7 @@ export default function HomePage() {
   };
 
   const handleOpenEditModal = (item: Listing) => {
-    if (!userId || !item.isMine) return;
+    if (!canManageItem(item)) return;
     setEditingListing(item);
     setNewCategory(item.category);
     setNewGov(item.governorate);
@@ -770,8 +782,12 @@ export default function HomePage() {
       }
 
       const loggedUser = data.user;
+      const loggedEmail = loggedUser?.email ?? cleanEmail;
       setUserId(loggedUser?.id ?? null);
-      setUserEmail(loggedUser?.email ?? cleanEmail);
+      setUserEmail(loggedEmail);
+      if (isAdminEmail(loggedEmail)) {
+        setDashboardFilter("all");
+      }
       if (loggedUser?.id) {
         await loadAdvertiserProfile(loggedUser.id);
       }
@@ -852,6 +868,7 @@ export default function HomePage() {
     await supabase.auth.signOut();
     setUserId(null);
     setUserEmail(null);
+    setDashboardFilter("mine");
     setProfileName("");
     setProfileArea("");
     setProfilePhone("");
@@ -925,10 +942,12 @@ export default function HomePage() {
       const { data: sessionData } = await supabase.auth.getSession();
       const currentUid = sessionData.session?.user?.id ?? null;
       const currentEmail = sessionData.session?.user?.email ?? null;
+      const currentIsAdmin = isAdminEmail(currentEmail);
 
       if (active) {
         setUserId(currentUid);
         setUserEmail(currentEmail);
+        if (currentIsAdmin) setDashboardFilter("all");
       }
 
       if (currentUid && active) {
@@ -1106,6 +1125,12 @@ export default function HomePage() {
       aiDraft || buildHighlight() || "إعلان جديد مضاف حديثاً • تواصل مباشر";
 
     if (editingListing) {
+      if (!canManageItem(editingListing)) {
+        setAddError("غير مسموح بتعديل هذا الإعلان");
+        setSubmitting(false);
+        return;
+      }
+
       const updatePayload = {
         title: finalTitle,
         category: newCategory,
@@ -1120,17 +1145,20 @@ export default function HomePage() {
         image_url: finalImageUrl,
       };
 
-      const { data, error } = await supabase
+      let updateQuery = supabase
         .from("listings")
         .update(updatePayload)
-        .eq("id", editingListing.id)
-        .eq("user_id", userId)
-        .select()
-        .single();
+        .eq("id", editingListing.id);
+
+      if (!isAdmin) {
+        updateQuery = updateQuery.eq("user_id", userId);
+      }
+
+      const { data, error } = await updateQuery.select().single();
 
       if (error || !data) {
         setAddError(
-          "ما قدرناش نحفظ التعديلات. راجع النت وحاول تاني" +
+          "ما قدرناش نحفظ التعديلات. راجع صلاحيات Supabase أو النت" +
             (error ? ` (${error.message})` : "")
         );
         setSubmitting(false);
@@ -1211,7 +1239,7 @@ export default function HomePage() {
 
   const toggleAvailability = async (id: number) => {
     const target = listings.find((item) => item.id === id);
-    if (!target || !target.isMine || !userId) return;
+    if (!target || !canManageItem(target) || !userId) return;
     const nextAvailable = !target.available;
 
     setListings((prev) =>
@@ -1220,16 +1248,21 @@ export default function HomePage() {
       )
     );
 
-    await supabase
+    let query = supabase
       .from("listings")
       .update({ available: nextAvailable })
-      .eq("id", id)
-      .eq("user_id", userId);
+      .eq("id", id);
+
+    if (!isAdmin) {
+      query = query.eq("user_id", userId);
+    }
+
+    await query;
   };
 
   const deleteListing = async (id: number) => {
     const target = listings.find((item) => item.id === id);
-    if (!target || !target.isMine || !userId) return;
+    if (!target || !canManageItem(target) || !userId) return;
 
     setListings((prev) => prev.filter((item) => item.id !== id));
 
@@ -1240,11 +1273,18 @@ export default function HomePage() {
       }
     }
 
-    await supabase
-      .from("listings")
-      .delete()
-      .eq("id", id)
-      .eq("user_id", userId);
+    let query = supabase.from("listings").delete().eq("id", id);
+
+    if (!isAdmin) {
+      query = query.eq("user_id", userId);
+    }
+
+    const { error } = await query;
+    if (error) {
+      setDbStatus("تعذر الحذف من قاعدة البيانات: " + error.message);
+    } else {
+      setDbStatus("تم حذف الإعلان وصورته بنجاح");
+    }
   };
 
   const handleWhatsappClick = async (id: number) => {
@@ -1453,8 +1493,24 @@ export default function HomePage() {
     });
 
   const myListings = listings.filter((item) => item.isMine);
-  const totalViews = myListings.reduce((sum, item) => sum + item.views, 0);
-  const totalLeads = myListings.reduce(
+  const dashboardListings = (
+    isAdmin && dashboardFilter === "all" ? listings : myListings
+  ).filter((item) => {
+    const q = adminSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      item.title.toLowerCase().includes(q) ||
+      item.provider.toLowerCase().includes(q) ||
+      item.phone.toLowerCase().includes(q) ||
+      item.governorate.toLowerCase().includes(q) ||
+      item.area.toLowerCase().includes(q)
+    );
+  });
+
+  const statsSource =
+    isAdmin && dashboardFilter === "all" ? listings : myListings;
+  const totalViews = statsSource.reduce((sum, item) => sum + item.views, 0);
+  const totalLeads = statsSource.reduce(
     (sum, item) => sum + item.whatsappClicks,
     0
   );
@@ -1487,7 +1543,6 @@ export default function HomePage() {
             </div>
           </button>
 
-          {/* أزرار الموبايل المختصرة */}
           <div className="flex items-center gap-2 sm:hidden">
             {userId ? (
               <button
@@ -1515,7 +1570,6 @@ export default function HomePage() {
             </button>
           </div>
 
-          {/* أزرار الشاشات المتوسطة والكبيرة */}
           <div className="hidden items-center gap-2 sm:flex">
             <button
               type="button"
@@ -1537,7 +1591,9 @@ export default function HomePage() {
                   : "text-[#47554E] hover:bg-[#F3EFE8]"
               }`}
             >
-              لوحة المُعلِن ({myListings.length})
+              {isAdmin
+                ? `لوحة الأدمن (${listings.length})`
+                : `لوحة المُعلِن (${myListings.length})`}
             </button>
 
             {userId ? (
@@ -2035,10 +2091,10 @@ export default function HomePage() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-extrabold text-[#1B4332] sm:text-2xl">
-                  لوحة تحكم المُعلِن
+                  {isAdmin ? "لوحة تحكم الأدمن" : "لوحة تحكم المُعلِن"}
                 </h1>
                 <span className="rounded-full bg-[#E8F3E2] px-3 py-0.5 text-xs font-bold text-[#1B4332]">
-                  فترة إطلاق مجانية
+                  {isAdmin ? "صلاحية إدارة كاملة" : "فترة إطلاق مجانية"}
                 </span>
               </div>
               <p className="mt-1 text-xs font-semibold text-[#47554E]">
@@ -2060,10 +2116,12 @@ export default function HomePage() {
           <div className="mb-6 grid grid-cols-3 gap-2.5 sm:mb-8 sm:gap-4">
             <div className="rounded-2xl border border-[#E6E0D6] bg-white p-3.5 sm:p-5">
               <p className="text-[11px] font-bold text-[#5A6660] sm:text-xs">
-                إعلاناتك
+                {isAdmin && dashboardFilter === "all"
+                  ? "إعلانات المنصة"
+                  : "إعلاناتك"}
               </p>
               <p className="mt-1.5 text-2xl font-extrabold text-[#1B4332] sm:mt-2 sm:text-3xl">
-                {myListings.length}
+                {statsSource.length}
               </p>
             </div>
             <div className="rounded-2xl border border-[#E6E0D6] bg-white p-3.5 sm:p-5">
@@ -2084,7 +2142,6 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* قسم ملف المُعلِن وبياناته الأساسية */}
           <section className="mb-8 rounded-2xl border border-[#E6E0D6] bg-white p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -2179,20 +2236,58 @@ export default function HomePage() {
             </form>
           </section>
 
-          {myListings.length === 0 && (
+          {isAdmin && (
+            <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-[#DFD9CE] bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDashboardFilter("all")}
+                  className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                    dashboardFilter === "all"
+                      ? "bg-[#1B4332] text-white"
+                      : "bg-[#F4F1EA] text-[#23332B]"
+                  }`}
+                >
+                  كل إعلانات المنصة ({listings.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDashboardFilter("mine")}
+                  className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                    dashboardFilter === "mine"
+                      ? "bg-[#1B4332] text-white"
+                      : "bg-[#F4F1EA] text-[#23332B]"
+                  }`}
+                >
+                  إعلاناتي فقط ({myListings.length})
+                </button>
+              </div>
+
+              <input
+                type="text"
+                value={adminSearch}
+                onChange={(e) => setAdminSearch(e.target.value)}
+                placeholder="ابحث باسم المعلن أو العنوان أو رقم الموبايل..."
+                className={`${inputCls} sm:max-w-xs`}
+              />
+            </div>
+          )}
+
+          {dashboardListings.length === 0 && (
             <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center">
               <p className="text-base font-bold text-[#1B4332]">
-                مفيش إعلانات في حسابك لسه
+                مفيش إعلانات مطابقة هنا
               </p>
               <p className="mt-1 text-xs text-[#5A6660]">
-                أضف إعلانك الأول وهتتابع هنا المشاهدات ونقرات الواتساب الخاصة
-                بحسابك فقط.
+                {isAdmin && dashboardFilter === "all"
+                  ? "لا توجد إعلانات مطابقة للبحث في المنصة حالياً."
+                  : "أضف إعلانك الأول وهتتابع هنا المشاهدات ونقرات الواتساب الخاصة بحسابك."}
               </p>
             </div>
           )}
 
           <div className="space-y-4">
-            {myListings.map((item) => {
+            {dashboardListings.map((item) => {
               const personCard =
                 CATEGORY_FORM[item.category]?.kind === "person";
               return (
@@ -2217,6 +2312,11 @@ export default function HomePage() {
                         <span className="text-xs text-[#5A6660]">
                           {item.governorate} • {item.area}
                         </span>
+                        {isAdmin && (
+                          <span className="rounded-full bg-[#F4F1EA] px-2.5 py-0.5 text-[11px] font-bold text-[#23382E]">
+                            المعلن: {item.provider} • {item.phone || "بدون رقم"}
+                          </span>
+                        )}
                       </div>
                       <h3 className="text-base font-extrabold text-[#18221D]">
                         {item.title}
@@ -2257,18 +2357,18 @@ export default function HomePage() {
                     >
                       {item.available
                         ? personCard
-                          ? "متاح (اضغط لإيقافه)"
-                          : "متاح (اضغط لتحويله لمؤجر)"
+                          ? "متاح (إخفاء/إيقاف)"
+                          : "متاح (تحويل لمؤجر)"
                         : personCard
-                        ? "غير متاح (اضغط لإتاحته)"
-                        : "مؤجر (اضغط لإتاحته)"}
+                        ? "غير متاح (إتاحة)"
+                        : "مؤجر (إتاحة)"}
                     </button>
                     <button
                       type="button"
                       onClick={() => deleteListing(item.id)}
                       className="rounded-xl border border-[#E6D5D0] px-3 py-2 text-xs font-bold text-[#8A3B2B] hover:bg-[#FDF6F4]"
                     >
-                      حذف
+                      حذف نهائي
                     </button>
                   </div>
                 </div>
@@ -2278,7 +2378,6 @@ export default function HomePage() {
         </main>
       )}
 
-      {/* شريط التنقل السفلي الثابت للموبايل */}
       <nav
         aria-label="التنقل السريع"
         className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#E6E0D6] bg-white/95 px-3 py-1.5 backdrop-blur sm:hidden"
@@ -2320,13 +2419,16 @@ export default function HomePage() {
           >
             <span className="text-base leading-none">📋</span>
             <span className="mt-1">
-              {userId ? `لوحتي (${myListings.length})` : "حسابي"}
+              {userId
+                ? isAdmin
+                  ? `أدمن (${listings.length})`
+                  : `لوحتي (${myListings.length})`
+                : "حسابي"}
             </span>
           </button>
         </div>
       </nav>
 
-      {/* نافذة تسجيل الدخول وإنشاء حساب واستعادة كلمة المرور */}
       {showAuthModal && (
         <div
           onClick={() => {
@@ -2491,7 +2593,6 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* نافذة تعيين كلمة مرور جديدة بعد فتح رابط الإيميل */}
       {showResetModal && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-xs sm:items-center sm:p-4">
           <div className="w-full max-w-md rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-2xl">
@@ -2535,7 +2636,6 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* نافذة معاينة تفاصيل الإعلان والصورة مع شريط تواصل مثبت */}
       {selectedListing && (
         <div
           onClick={() => setSelectedListing(null)}
@@ -2698,7 +2798,6 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* نافذة إضافة أو تعديل إعلان */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
           <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
