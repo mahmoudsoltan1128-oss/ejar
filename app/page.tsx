@@ -31,6 +31,7 @@ type CategoryKey =
   | "services";
 
 type RealCategory = Exclude<CategoryKey, "all">;
+type SortOption = "newest" | "price_asc" | "price_desc" | "rating";
 
 interface Listing {
   id: number;
@@ -432,12 +433,12 @@ const EXPERIENCE_OPTIONS = [
 ];
 
 const SUGGESTIONS = [
-  "عايز مصور أفراح شاطر في أسيوط",
-  "قاعة أفراح صغيرة",
-  "مدرس إنجليزي للثانوية العامة",
+  "مصور أفراح في أسيوط",
+  "قاعة أفراح",
+  "مدرس إنجليزي",
   "محامي أحوال شخصية",
   "ممرض زيارة منزلية",
-  "سباك شاطر قريب مني حالاً",
+  "سباك شاطر",
 ];
 
 function normalizePhone(raw: string): string {
@@ -446,6 +447,13 @@ function normalizePhone(raw: string): string {
   if (digits.startsWith("20")) return digits;
   if (digits.startsWith("0")) return "20" + digits.slice(1);
   return "20" + digits;
+}
+
+function parseNumericPrice(price: string): number | null {
+  const cleaned = price.replace(/[^\d.]/g, "");
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : null;
 }
 
 function mapDbRowToListing(
@@ -523,6 +531,7 @@ export default function HomePage() {
   const [showAllCats, setShowAllCats] = useState(false);
   const [catFilter, setCatFilter] = useState("");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [sortBy, setSortBy] = useState<SortOption>("newest");
 
   // نافذة معاينة تفاصيل الإعلان
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
@@ -598,6 +607,7 @@ export default function HomePage() {
       return;
     }
     setActiveTab("dashboard");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleOpenAddModal = () => {
@@ -989,7 +999,6 @@ export default function HomePage() {
       finalImageUrl = uploadRes.url ?? null;
     }
 
-    // حذف الصورة القديمة من التخزين لو تم استبدالها أو إزالتها أثناء التعديل
     if (
       editingListing?.imageUrl &&
       editingListing.imageUrl !== finalImageUrl &&
@@ -1248,9 +1257,9 @@ export default function HomePage() {
     listings.filter((i) => i.category === k).length;
 
   const chipCls = (active: boolean) =>
-    `shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
+    `shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold transition active:scale-95 sm:text-sm ${
       active
-        ? "bg-[#1B4332] text-white"
+        ? "bg-[#1B4332] text-white shadow-xs"
         : "border border-[#E4DEC9] bg-white text-[#23332B] hover:bg-[#F3EFE8]"
     }`;
 
@@ -1280,47 +1289,84 @@ export default function HomePage() {
     );
   });
 
-  const filteredListings = listings.filter((item) => {
-    const hasQuery = searchQuery.trim().length > 0;
-    const matchesCategory =
-      selectedCategory === "all"
-        ? hasQuery || groupOf(item.category) === mode
-        : item.category === selectedCategory;
-    const matchesGov =
-      governorate === "كل المحافظات" || item.governorate === governorate;
-    const matchesAvailable = !onlyAvailable || item.available;
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    governorate !== "كل المحافظات" ||
+    selectedCategory !== "all" ||
+    onlyAvailable;
 
-    const q = searchQuery.trim().toLowerCase();
-    const matchesQuery =
-      !q ||
-      item.title.toLowerCase().includes(q) ||
-      item.area.toLowerCase().includes(q) ||
-      item.governorate.toLowerCase().includes(q) ||
-      item.categoryLabel.toLowerCase().includes(q) ||
-      item.highlight.toLowerCase().includes(q) ||
-      (q.includes("سباك") && item.category === "trades") ||
-      (q.includes("فني") && item.category === "trades") ||
-      (q.includes("مدرس") && item.category === "education") ||
-      (q.includes("دروس") && item.category === "education") ||
-      (q.includes("مصور") && item.category === "photography") ||
-      (q.includes("تصوير") && item.category === "photography") ||
-      (q.includes("فوتوغراف") && item.category === "photography") ||
-      (q.includes("محامي") && item.category === "legal") ||
-      (q.includes("محام") && item.category === "legal") ||
-      (q.includes("قانون") && item.category === "legal") ||
-      (q.includes("قضية") && item.category === "legal") ||
-      (q.includes("ممرض") && item.category === "medical") ||
-      (q.includes("تمريض") && item.category === "medical") ||
-      (q.includes("دكتور") && item.category === "medical") ||
-      (q.includes("طبيب") && item.category === "medical") ||
-      (q.includes("علاج طبيعي") && item.category === "medical") ||
-      (q.includes("تحاليل") && item.category === "medical") ||
-      (q.includes("قاعة") && item.category === "events") ||
-      (q.includes("شقة") && item.category === "realestate") ||
-      matchesCategoryHints(item.category, q);
+  const clearAllFilters = () => {
+    setSearchQuery("");
+    setGovernorate("كل المحافظات");
+    setSelectedCategory("all");
+    setOnlyAvailable(false);
+    setSortBy("newest");
+  };
 
-    return matchesCategory && matchesGov && matchesAvailable && matchesQuery;
-  });
+  const filteredListings = listings
+    .filter((item) => {
+      const hasQuery = searchQuery.trim().length > 0;
+      const matchesCategory =
+        selectedCategory === "all"
+          ? hasQuery || groupOf(item.category) === mode
+          : item.category === selectedCategory;
+      const matchesGov =
+        governorate === "كل المحافظات" || item.governorate === governorate;
+      const matchesAvailable = !onlyAvailable || item.available;
+
+      const q = searchQuery.trim().toLowerCase();
+      const matchesQuery =
+        !q ||
+        item.title.toLowerCase().includes(q) ||
+        item.area.toLowerCase().includes(q) ||
+        item.governorate.toLowerCase().includes(q) ||
+        item.categoryLabel.toLowerCase().includes(q) ||
+        item.highlight.toLowerCase().includes(q) ||
+        (q.includes("سباك") && item.category === "trades") ||
+        (q.includes("فني") && item.category === "trades") ||
+        (q.includes("مدرس") && item.category === "education") ||
+        (q.includes("دروس") && item.category === "education") ||
+        (q.includes("مصور") && item.category === "photography") ||
+        (q.includes("تصوير") && item.category === "photography") ||
+        (q.includes("فوتوغراف") && item.category === "photography") ||
+        (q.includes("محامي") && item.category === "legal") ||
+        (q.includes("محام") && item.category === "legal") ||
+        (q.includes("قانون") && item.category === "legal") ||
+        (q.includes("قضية") && item.category === "legal") ||
+        (q.includes("ممرض") && item.category === "medical") ||
+        (q.includes("تمريض") && item.category === "medical") ||
+        (q.includes("دكتور") && item.category === "medical") ||
+        (q.includes("طبيب") && item.category === "medical") ||
+        (q.includes("علاج طبيعي") && item.category === "medical") ||
+        (q.includes("تحاليل") && item.category === "medical") ||
+        (q.includes("قاعة") && item.category === "events") ||
+        (q.includes("شقة") && item.category === "realestate") ||
+        matchesCategoryHints(item.category, q);
+
+      return matchesCategory && matchesGov && matchesAvailable && matchesQuery;
+    })
+    .sort((a, b) => {
+      if (sortBy === "price_asc") {
+        const pa = parseNumericPrice(a.price);
+        const pb = parseNumericPrice(b.price);
+        if (pa === null && pb === null) return 0;
+        if (pa === null) return 1;
+        if (pb === null) return -1;
+        return pa - pb;
+      }
+      if (sortBy === "price_desc") {
+        const pa = parseNumericPrice(a.price);
+        const pb = parseNumericPrice(b.price);
+        if (pa === null && pb === null) return 0;
+        if (pa === null) return 1;
+        if (pb === null) return -1;
+        return pb - pa;
+      }
+      if (sortBy === "rating") {
+        return statsFor(b.id).avg - statsFor(a.id).avg;
+      }
+      return 0;
+    });
 
   const myListings = listings.filter((item) => item.isMine);
   const totalViews = myListings.reduce((sum, item) => sum + item.views, 0);
@@ -1330,37 +1376,67 @@ export default function HomePage() {
   );
 
   const inputCls =
-    "w-full rounded-xl border border-[#DFD9CE] bg-[#FBF9F6] px-3 py-2 text-sm";
+    "w-full rounded-xl border border-[#DFD9CE] bg-[#FBF9F6] px-3 py-2.5 text-sm focus:border-[#1B4332] focus:bg-white focus:outline-none";
 
   return (
-    <div className="min-h-screen bg-[#FBF9F6] text-[#18221D]">
+    <div className="min-h-screen bg-[#FBF9F6] pb-20 text-[#18221D] sm:pb-0">
       <header className="sticky top-0 z-30 border-b border-[#E6E0D6] bg-[#FBF9F6]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:px-6 sm:py-3.5">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("browse");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            className="flex items-center gap-2.5 text-right"
+          >
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1B4332] text-base font-extrabold text-[#FBF9F6] sm:h-10 sm:w-10 sm:text-lg">
+              إ
+            </div>
+            <div>
+              <span className="text-lg font-extrabold text-[#1B4332] sm:text-xl">
+                إيجار
+              </span>
+              <span className="mr-2 hidden rounded-full bg-[#E8F3E2] px-2.5 py-0.5 text-xs font-semibold text-[#1B4332] sm:inline-block">
+                سوق التأجير والخدمات في مصر
+              </span>
+            </div>
+          </button>
+
+          {/* أزرار الموبايل المختصرة */}
+          <div className="flex items-center gap-2 sm:hidden">
+            {userId ? (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="rounded-xl border border-[#D8D1C5] bg-white px-2.5 py-1.5 text-xs font-bold text-[#8A3B2B]"
+              >
+                خروج
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openAuthForAction(null)}
+                className="rounded-xl border border-[#1B4332] bg-white px-2.5 py-1.5 text-xs font-bold text-[#1B4332]"
+              >
+                دخول
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setActiveTab("browse")}
-              className="flex items-center gap-2.5 text-right"
+              onClick={handleOpenAddModal}
+              className="rounded-xl bg-[#1B4332] px-3 py-1.5 text-xs font-bold text-white"
             >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1B4332] text-lg font-extrabold text-[#FBF9F6]">
-                إ
-              </div>
-              <div>
-                <span className="text-xl font-extrabold text-[#1B4332]">
-                  إيجار
-                </span>
-                <span className="mr-2 hidden rounded-full bg-[#E8F3E2] px-2.5 py-0.5 text-xs font-semibold text-[#1B4332] sm:inline-block">
-                  سوق التأجير والخدمات في مصر
-                </span>
-              </div>
+              + إعلان
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* أزرار الشاشات المتوسطة والكبيرة */}
+          <div className="hidden items-center gap-2 sm:flex">
             <button
               type="button"
               onClick={() => setActiveTab("browse")}
-              className={`rounded-xl px-3 py-2 text-xs font-bold transition sm:text-sm ${
+              className={`rounded-xl px-3 py-2 text-sm font-bold transition ${
                 activeTab === "browse"
                   ? "bg-[#E8F3E2] text-[#1B4332]"
                   : "text-[#47554E] hover:bg-[#F3EFE8]"
@@ -1371,7 +1447,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={handleOpenDashboard}
-              className={`rounded-xl px-3 py-2 text-xs font-bold transition sm:text-sm ${
+              className={`rounded-xl px-3 py-2 text-sm font-bold transition ${
                 activeTab === "dashboard"
                   ? "bg-[#E8F3E2] text-[#1B4332]"
                   : "text-[#47554E] hover:bg-[#F3EFE8]"
@@ -1385,7 +1461,7 @@ export default function HomePage() {
                 type="button"
                 onClick={handleSignOut}
                 title={userEmail || "تسجيل الخروج"}
-                className="rounded-xl border border-[#D8D1C5] bg-white px-3 py-2 text-xs font-bold text-[#8A3B2B] transition hover:bg-[#FDF6F4] sm:text-sm"
+                className="rounded-xl border border-[#D8D1C5] bg-white px-3 py-2 text-sm font-bold text-[#8A3B2B] transition hover:bg-[#FDF6F4]"
               >
                 خروج
               </button>
@@ -1393,7 +1469,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => openAuthForAction(null)}
-                className="rounded-xl border border-[#1B4332] bg-white px-3 py-2 text-xs font-bold text-[#1B4332] transition hover:bg-[#EEF5EB] sm:text-sm"
+                className="rounded-xl border border-[#1B4332] bg-white px-3 py-2 text-sm font-bold text-[#1B4332] transition hover:bg-[#EEF5EB]"
               >
                 دخول المعلنين
               </button>
@@ -1402,7 +1478,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={handleOpenAddModal}
-              className="rounded-xl bg-[#1B4332] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#143326] sm:text-sm"
+              className="rounded-xl bg-[#1B4332] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#143326]"
             >
               + أضف إعلانك
             </button>
@@ -1412,8 +1488,8 @@ export default function HomePage() {
 
       {activeTab === "browse" ? (
         <>
-          <section className="mx-auto max-w-6xl px-4 pt-6 pb-10 sm:px-6">
-            <div className="relative overflow-hidden rounded-3xl border border-[#DCE3DA] bg-[#1B4332] shadow-sm">
+          <section className="mx-auto max-w-6xl px-4 pt-4 pb-6 sm:px-6 sm:pt-6 sm:pb-10">
+            <div className="relative overflow-hidden rounded-2xl border border-[#DCE3DA] bg-[#1B4332] shadow-sm sm:rounded-3xl">
               <div
                 className="absolute inset-0 bg-cover bg-left opacity-80"
                 style={{
@@ -1423,82 +1499,99 @@ export default function HomePage() {
               />
               <div className="absolute inset-0 bg-gradient-to-l from-[#1B4332] via-[#1B4332]/92 to-[#1B4332]/25" />
 
-              <div className="relative z-10 px-6 py-12 text-white sm:px-12 sm:py-16">
-                <div className="max-w-xl space-y-4">
-                  <span className="inline-block rounded-full border border-[#C8E6B8]/40 bg-[#153427]/80 px-3.5 py-1 text-xs font-bold text-[#C8E6B8]">
+              <div className="relative z-10 px-5 py-7 text-white sm:px-12 sm:py-16">
+                <div className="max-w-xl space-y-2.5 sm:space-y-4">
+                  <span className="inline-block rounded-full border border-[#C8E6B8]/40 bg-[#153427]/80 px-3 py-0.5 text-[11px] font-bold text-[#C8E6B8] sm:px-3.5 sm:py-1 sm:text-xs">
                     من منطقتك، وفي متناولك
                   </span>
-                  <h1 className="text-3xl font-extrabold leading-tight sm:text-5xl">
+                  <h1 className="text-2xl font-extrabold leading-tight sm:text-5xl">
                     كل اللي تحتاجه، للإيجار.
                   </h1>
-                  <p className="text-sm leading-relaxed text-[#E9F2E6] sm:text-base">
+                  <p className="text-xs leading-relaxed text-[#E9F2E6] sm:text-base">
                     أجر من شقة لعطلة، لقاعة ومصور لفرحك، لفني أو مدرس أو محامي
-                    أو تمريض منزلي قريب منك. دوّر على اللي تحتاجه وتواصل مع
-                    المعلن مباشرة.
+                    أو تمريض منزلي قريب منك. دوّر وتواصل مع المعلن مباشرة.
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className="relative z-20 mx-auto -mt-7 max-w-5xl rounded-2xl border border-[#E5DFD5] bg-white p-3 shadow-md sm:p-4">
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-center">
+            <div className="relative z-20 mx-auto -mt-4 max-w-5xl rounded-2xl border border-[#E5DFD5] bg-white p-3 shadow-md sm:-mt-7 sm:p-4">
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12 md:items-center md:gap-3">
                 <div className="md:col-span-6">
-                  <label className="mb-1 block text-[11px] font-bold text-[#5A6660]">
+                  <label className="mb-1 hidden text-[11px] font-bold text-[#5A6660] sm:block">
                     البحث الذكي
                   </label>
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="مثلاً: عايز مصور أفراح أو شقة مفروشة أو ممرض..."
-                    className="w-full rounded-xl border border-[#DFD9CE] bg-[#FBF9F6] px-3.5 py-2.5 text-sm text-[#18221D] placeholder:text-[#8A948E] focus:border-[#1B4332] focus:bg-white focus:outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="ابحث عن شقة، مصور، سباك، فستان..."
+                      className="w-full rounded-xl border border-[#DFD9CE] bg-[#FBF9F6] py-2.5 pr-3.5 pl-9 text-sm text-[#18221D] placeholder:text-[#8A948E] focus:border-[#1B4332] focus:bg-white focus:outline-none"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery("")}
+                        aria-label="مسح البحث"
+                        className="absolute top-1/2 left-2.5 -translate-y-1/2 rounded-full bg-[#E6E0D6] px-1.5 py-0.5 text-[11px] font-bold text-[#384740] hover:bg-[#D5CEC2]"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="md:col-span-4">
-                  <label className="mb-1 block text-[11px] font-bold text-[#5A6660]">
-                    المحافظة
-                  </label>
-                  <select
-                    value={governorate}
-                    onChange={(e) => setGovernorate(e.target.value)}
-                    className="w-full rounded-xl border border-[#DFD9CE] bg-[#FBF9F6] px-3.5 py-2.5 text-sm font-semibold text-[#18221D] focus:border-[#1B4332] focus:bg-white focus:outline-none"
+                <div className="grid grid-cols-12 gap-2 md:col-span-6 md:items-end">
+                  <div
+                    className={
+                      hasActiveFilters
+                        ? "col-span-8 md:col-span-8"
+                        : "col-span-12 md:col-span-12"
+                    }
                   >
-                    <option value="كل المحافظات">كل محافظات مصر</option>
-                    {EGYPT_GOVERNORATES.map((gov) => (
-                      <option key={gov} value={gov}>
-                        {gov}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                    <label className="mb-1 hidden text-[11px] font-bold text-[#5A6660] sm:block">
+                      المحافظة
+                    </label>
+                    <select
+                      value={governorate}
+                      onChange={(e) => setGovernorate(e.target.value)}
+                      className="w-full rounded-xl border border-[#DFD9CE] bg-[#FBF9F6] px-3 py-2.5 text-sm font-semibold text-[#18221D] focus:border-[#1B4332] focus:bg-white focus:outline-none"
+                    >
+                      <option value="كل المحافظات">كل محافظات مصر</option>
+                      {EGYPT_GOVERNORATES.map((gov) => (
+                        <option key={gov} value={gov}>
+                          {gov}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                <div className="flex items-end gap-2 md:col-span-2 md:self-end">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery("");
-                      setGovernorate("كل المحافظات");
-                      setSelectedCategory("all");
-                      setOnlyAvailable(false);
-                    }}
-                    className="w-full rounded-xl border border-[#1B4332] bg-white px-4 py-2.5 text-sm font-bold text-[#1B4332] transition hover:bg-[#EEF5EB]"
-                  >
-                    مسح الفلاتر
-                  </button>
+                  {hasActiveFilters && (
+                    <div className="col-span-4 md:col-span-4">
+                      <button
+                        type="button"
+                        onClick={clearAllFilters}
+                        className="w-full rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-2.5 py-2.5 text-xs font-extrabold text-[#1B4332] transition hover:bg-[#DFEDE0] sm:text-sm"
+                      >
+                        مسح الكل
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#F0ECE4] pt-3">
-                <span className="text-xs font-semibold text-[#68736D]">
-                  جرب بحث سريع:
+              {/* اقتراحات البحث: شريط أفقي سريع على الموبايل وملتف على الشاشات الكبيرة */}
+              <div className="mt-2.5 flex items-center gap-2 overflow-x-auto border-t border-[#F0ECE4] pt-2.5 [scrollbar-width:none] sm:mt-3 sm:flex-wrap sm:pt-3">
+                <span className="shrink-0 text-[11px] font-semibold text-[#68736D] sm:text-xs">
+                  بحث سريع:
                 </span>
                 {SUGGESTIONS.map((item) => (
                   <button
                     key={item}
                     type="button"
                     onClick={() => setSearchQuery(item)}
-                    className="rounded-full bg-[#F4F1EA] px-3 py-1 text-xs font-semibold text-[#23382E] transition hover:bg-[#E4EFE0]"
+                    className="shrink-0 whitespace-nowrap rounded-full bg-[#F4F1EA] px-3 py-1 text-xs font-semibold text-[#23382E] transition hover:bg-[#E4EFE0] active:scale-95"
                   >
                     {item}
                   </button>
@@ -1507,8 +1600,8 @@ export default function HomePage() {
             </div>
           </section>
 
-          <main className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
-            <div className="mb-6 space-y-3">
+          <main className="mx-auto max-w-6xl px-4 pb-12 sm:px-6 sm:pb-16">
+            <div className="mb-5 space-y-3 sm:mb-6">
               {/* مفتاح تأجير / خدمات */}
               <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E4DEC9] bg-white p-1.5 sm:max-w-md">
                 {(
@@ -1550,79 +1643,98 @@ export default function HomePage() {
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
-                  {mode === "rent" ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => pickCategory("all")}
-                        className={chipCls(selectedCategory === "all")}
-                      >
-                        كل التأجير
+              {/* شريط الأقسام */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+                {mode === "rent" ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => pickCategory("all")}
+                      className={chipCls(selectedCategory === "all")}
+                    >
+                      كل التأجير
+                    </button>
+                    {pickedExtra && (
+                      <button type="button" className={chipCls(true)}>
+                        {pickedExtra.icon} {pickedExtra.label}
                       </button>
-                      {pickedExtra && (
-                        <button type="button" className={chipCls(true)}>
-                          {pickedExtra.icon} {pickedExtra.label}
-                        </button>
-                      )}
-                      {quickCats.map((c) => (
-                        <button
-                          key={c.key}
-                          type="button"
-                          onClick={() => pickCategory(c.key)}
-                          className={chipCls(selectedCategory === c.key)}
-                        >
-                          <span aria-hidden>{c.icon}</span> {c.label}
-                        </button>
-                      ))}
+                    )}
+                    {quickCats.map((c) => (
                       <button
+                        key={c.key}
                         type="button"
-                        onClick={() => setShowAllCats(true)}
-                        className="shrink-0 whitespace-nowrap rounded-xl border-2 border-[#1B4332] bg-[#EEF5EB] px-3.5 py-2 text-xs font-extrabold text-[#1B4332] transition hover:bg-[#DFEDE0] sm:text-sm"
+                        onClick={() => pickCategory(c.key)}
+                        className={chipCls(selectedCategory === c.key)}
                       >
-                        كل الأقسام ({rentCats.length}) ▾
+                        <span aria-hidden>{c.icon}</span> {c.label}
                       </button>
-                    </>
-                  ) : (
-                    <>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setShowAllCats(true)}
+                      className="shrink-0 whitespace-nowrap rounded-xl border-2 border-[#1B4332] bg-[#EEF5EB] px-3.5 py-2 text-xs font-extrabold text-[#1B4332] transition hover:bg-[#DFEDE0] sm:text-sm"
+                    >
+                      كل الأقسام ({rentCats.length}) ▾
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => pickCategory("all")}
+                      className={chipCls(selectedCategory === "all")}
+                    >
+                      كل الخدمات
+                    </button>
+                    {serviceCats.map((c) => (
                       <button
+                        key={c.key}
                         type="button"
-                        onClick={() => pickCategory("all")}
-                        className={chipCls(selectedCategory === "all")}
+                        onClick={() => pickCategory(c.key)}
+                        className={chipCls(selectedCategory === c.key)}
                       >
-                        كل الخدمات
+                        <span aria-hidden>{c.icon}</span> {c.label}
                       </button>
-                      {serviceCats.map((c) => (
-                        <button
-                          key={c.key}
-                          type="button"
-                          onClick={() => pickCategory(c.key)}
-                          className={chipCls(selectedCategory === c.key)}
-                        >
-                          <span aria-hidden>{c.icon}</span> {c.label}
-                        </button>
-                      ))}
-                    </>
+                    ))}
+                  </>
+                )}
+              </div>
+
+              {/* شريط أدوات الفرز والحالة وعداد النتائج */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#EAE4D7] bg-white px-3.5 py-2.5">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-[#1B4332]">
+                  <span>النتائج: {filteredListings.length}</span>
+                  {searchQuery.trim() && selectedCategory === "all" && (
+                    <span className="hidden font-semibold text-[#5A6660] sm:inline">
+                      • بحث شامل في التأجير والخدمات
+                    </span>
                   )}
                 </div>
 
-                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#E4DEC9] bg-white px-3.5 py-2 text-xs font-bold text-[#23332B]">
-                  <input
-                    type="checkbox"
-                    checked={onlyAvailable}
-                    onChange={(e) => setOnlyAvailable(e.target.checked)}
-                    className="accent-[#1B4332]"
-                  />
-                  المتاح الآن فقط
-                </label>
-              </div>
+                <div className="flex items-center gap-2">
+                  <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#E4DEC9] bg-[#FBF9F6] px-2.5 py-1.5 text-xs font-bold text-[#23332B]">
+                    <input
+                      type="checkbox"
+                      checked={onlyAvailable}
+                      onChange={(e) => setOnlyAvailable(e.target.checked)}
+                      className="accent-[#1B4332]"
+                    />
+                    المتاح فقط
+                  </label>
 
-              {searchQuery.trim() && selectedCategory === "all" && (
-                <p className="text-xs font-semibold text-[#5A6660]">
-                  🔎 البحث شغال في كل الأقسام (تأجير وخدمات)
-                </p>
-              )}
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortOption)}
+                    aria-label="ترتيب النتائج"
+                    className="rounded-xl border border-[#E4DEC9] bg-[#FBF9F6] px-2.5 py-1.5 text-xs font-bold text-[#23332B] focus:border-[#1B4332] focus:outline-none"
+                  >
+                    <option value="newest">الأحدث</option>
+                    <option value="price_asc">الأقل سعراً</option>
+                    <option value="price_desc">الأعلى سعراً</option>
+                    <option value="rating">الأعلى تقييماً</option>
+                  </select>
+                </div>
+              </div>
             </div>
 
             {loadingDb ? (
@@ -1669,19 +1781,14 @@ export default function HomePage() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearchQuery("");
-                    setGovernorate("كل المحافظات");
-                    setSelectedCategory("all");
-                    setOnlyAvailable(false);
-                  }}
+                  onClick={clearAllFilters}
                   className="mt-3 rounded-xl bg-[#1B4332] px-4 py-2 text-xs font-bold text-white"
                 >
                   إعادة ضبط الفلاتر
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 lg:grid-cols-3">
                 {filteredListings.map((item) => {
                   const personCard =
                     CATEGORY_FORM[item.category]?.kind === "person";
@@ -1702,6 +1809,7 @@ export default function HomePage() {
                             <img
                               src={item.imageUrl}
                               alt={item.title}
+                              loading="lazy"
                               className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                             />
                             <span className="absolute bottom-2 left-2 rounded-lg bg-black/65 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
@@ -1710,8 +1818,8 @@ export default function HomePage() {
                           </button>
                         )}
 
-                        <div className="p-5 pb-0">
-                          <div className="mb-3 flex items-center justify-between gap-2">
+                        <div className="p-4 pb-0 sm:p-5 sm:pb-0">
+                          <div className="mb-2.5 flex items-center justify-between gap-2">
                             <span className="rounded-lg bg-[#EEF5EB] px-2.5 py-1 text-xs font-bold text-[#1B4332]">
                               {item.categoryLabel}
                             </span>
@@ -1740,8 +1848,8 @@ export default function HomePage() {
                             {item.title}
                           </button>
 
-                          <p className="mt-2 text-xs font-medium text-[#5A6660]">
-                            {item.governorate} • {item.area}
+                          <p className="mt-1.5 text-xs font-medium text-[#5A6660]">
+                            📍 {item.governorate} • {item.area}
                           </p>
 
                           {(() => {
@@ -1754,12 +1862,12 @@ export default function HomePage() {
                                 <span className="font-bold text-[#384740]">
                                   {st.count > 0
                                     ? `${st.avg.toFixed(1)} (${st.count})`
-                                    : "لا توجد تقييمات"}
+                                    : "بدون تقييم"}
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => openReview(item)}
-                                  className="mr-auto rounded-lg border border-[#D8D1C5] px-2.5 py-0.5 font-bold text-[#1B4332] hover:bg-[#EEF5EB]"
+                                  className="mr-auto rounded-lg border border-[#D8D1C5] px-2.5 py-1 font-bold text-[#1B4332] hover:bg-[#EEF5EB]"
                                 >
                                   قيّم
                                 </button>
@@ -1779,7 +1887,7 @@ export default function HomePage() {
                         </div>
                       </div>
 
-                      <div className="mt-5 border-t border-[#F0ECE4] p-5 pt-4">
+                      <div className="mt-4 border-t border-[#F0ECE4] p-4 pt-3.5 sm:mt-5 sm:p-5 sm:pt-4">
                         <div className="mb-3 flex items-baseline justify-between">
                           <div>
                             {hasPrice(item) ? (
@@ -1797,7 +1905,7 @@ export default function HomePage() {
                               </span>
                             )}
                           </div>
-                          <span className="text-xs font-semibold text-[#47554E]">
+                          <span className="max-w-[45%] truncate text-xs font-semibold text-[#47554E]">
                             {item.provider} {item.verified ? "✓" : ""}
                           </span>
                         </div>
@@ -1806,7 +1914,7 @@ export default function HomePage() {
                           <button
                             type="button"
                             onClick={() => openListingDetails(item)}
-                            className="rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-3 py-2 text-xs font-bold text-[#1B4332] transition hover:bg-[#DFEDE0]"
+                            className="rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-3 py-2.5 text-xs font-bold text-[#1B4332] transition hover:bg-[#DFEDE0]"
                           >
                             التفاصيل
                           </button>
@@ -1820,13 +1928,13 @@ export default function HomePage() {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={() => handleWhatsappClick(item.id)}
-                                className="flex-1 rounded-xl bg-[#1B4332] px-3 py-2 text-center text-xs font-bold text-white transition hover:bg-[#143326]"
+                                className="flex-1 rounded-xl bg-[#1B4332] px-3 py-2.5 text-center text-xs font-bold text-white transition hover:bg-[#143326]"
                               >
                                 واتساب
                               </a>
                               <a
                                 href={`tel:+${waPhone}`}
-                                className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-3 py-2 text-xs font-bold text-[#18221D] transition hover:bg-[#F0ECE4]"
+                                className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-3 py-2.5 text-xs font-bold text-[#18221D] transition hover:bg-[#F0ECE4]"
                               >
                                 اتصال
                               </a>
@@ -1842,16 +1950,18 @@ export default function HomePage() {
           </main>
         </>
       ) : (
-        <main className="mx-auto max-w-6xl px-4 py-8 pb-16 sm:px-6">
+        <main className="mx-auto max-w-6xl px-4 py-6 pb-16 sm:px-6 sm:py-8">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-extrabold text-[#1B4332]">
+              <h1 className="text-xl font-extrabold text-[#1B4332] sm:text-2xl">
                 لوحة تحكم المُعلِن
               </h1>
               <p className="mt-1 text-xs font-semibold text-[#47554E]">
                 الحساب: {userEmail}
               </p>
-              <p className="mt-0.5 text-sm text-[#5A6660]">{dbStatus}</p>
+              <p className="mt-0.5 text-xs text-[#5A6660] sm:text-sm">
+                {dbStatus}
+              </p>
             </div>
             <button
               type="button"
@@ -1862,26 +1972,28 @@ export default function HomePage() {
             </button>
           </div>
 
-          <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="rounded-2xl border border-[#E6E0D6] bg-white p-5">
-              <p className="text-xs font-bold text-[#5A6660]">إعلاناتك النشطة</p>
-              <p className="mt-2 text-3xl font-extrabold text-[#1B4332]">
+          <div className="mb-6 grid grid-cols-3 gap-2.5 sm:mb-8 sm:gap-4">
+            <div className="rounded-2xl border border-[#E6E0D6] bg-white p-3.5 sm:p-5">
+              <p className="text-[11px] font-bold text-[#5A6660] sm:text-xs">
+                إعلاناتك
+              </p>
+              <p className="mt-1.5 text-2xl font-extrabold text-[#1B4332] sm:mt-2 sm:text-3xl">
                 {myListings.length}
               </p>
             </div>
-            <div className="rounded-2xl border border-[#E6E0D6] bg-white p-5">
-              <p className="text-xs font-bold text-[#5A6660]">
-                إجمالي المشاهدات
+            <div className="rounded-2xl border border-[#E6E0D6] bg-white p-3.5 sm:p-5">
+              <p className="text-[11px] font-bold text-[#5A6660] sm:text-xs">
+                المشاهدات
               </p>
-              <p className="mt-2 text-3xl font-extrabold text-[#1B4332]">
+              <p className="mt-1.5 text-2xl font-extrabold text-[#1B4332] sm:mt-2 sm:text-3xl">
                 {totalViews}
               </p>
             </div>
-            <div className="rounded-2xl border border-[#E6E0D6] bg-white p-5">
-              <p className="text-xs font-bold text-[#5A6660]">
-                نقرات التواصل (واتساب)
+            <div className="rounded-2xl border border-[#E6E0D6] bg-white p-3.5 sm:p-5">
+              <p className="text-[11px] font-bold text-[#5A6660] sm:text-xs">
+                واتساب
               </p>
-              <p className="mt-2 text-3xl font-extrabold text-[#1B4332]">
+              <p className="mt-1.5 text-2xl font-extrabold text-[#1B4332] sm:mt-2 sm:text-3xl">
                 {totalLeads}
               </p>
             </div>
@@ -1906,13 +2018,14 @@ export default function HomePage() {
               return (
                 <div
                   key={item.id}
-                  className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E6E0D6] bg-white p-5 sm:flex-row sm:items-center"
+                  className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E6E0D6] bg-white p-4 sm:flex-row sm:items-center sm:p-5"
                 >
                   <div className="flex items-start gap-3.5">
                     {item.imageUrl && (
                       <img
                         src={item.imageUrl}
                         alt={item.title}
+                        loading="lazy"
                         className="h-16 w-20 shrink-0 rounded-xl border border-[#E6E0D6] object-cover"
                       />
                     )}
@@ -1956,7 +2069,7 @@ export default function HomePage() {
                     <button
                       type="button"
                       onClick={() => toggleAvailability(item.id)}
-                      className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                         item.available
                           ? "bg-[#E6F4EA] text-[#1B4332] hover:bg-[#D5ECDC]"
                           : "bg-[#F7ECE8] text-[#8A3B2B] hover:bg-[#EFE0DA]"
@@ -1964,11 +2077,11 @@ export default function HomePage() {
                     >
                       {item.available
                         ? personCard
-                          ? "الحالة: متاح للحجز (اضغط لإيقافه)"
-                          : "الحالة: متاح (اضغط لتحويله لمؤجر)"
+                          ? "متاح (اضغط لإيقافه)"
+                          : "متاح (اضغط لتحويله لمؤجر)"
                         : personCard
-                        ? "الحالة: غير متاح (اضغط لإتاحته)"
-                        : "الحالة: مؤجر (اضغط لإتاحته)"}
+                        ? "غير متاح (اضغط لإتاحته)"
+                        : "مؤجر (اضغط لإتاحته)"}
                     </button>
                     <button
                       type="button"
@@ -1985,6 +2098,54 @@ export default function HomePage() {
         </main>
       )}
 
+      {/* شريط التنقل السفلي الثابت للموبايل */}
+      <nav
+        aria-label="التنقل السريع"
+        className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#E6E0D6] bg-white/95 px-3 py-1.5 backdrop-blur sm:hidden"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-3 gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("browse");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            className={`flex flex-col items-center justify-center rounded-xl py-1.5 text-[11px] font-extrabold transition ${
+              activeTab === "browse"
+                ? "bg-[#E8F3E2] text-[#1B4332]"
+                : "text-[#5A6660]"
+            }`}
+          >
+            <span className="text-base leading-none">🔍</span>
+            <span className="mt-1">تصفح</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenAddModal}
+            className="flex flex-col items-center justify-center rounded-xl bg-[#1B4332] py-1.5 text-[11px] font-extrabold text-white shadow-xs active:scale-95"
+          >
+            <span className="text-base leading-none">＋</span>
+            <span className="mt-1">أضف إعلان</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenDashboard}
+            className={`flex flex-col items-center justify-center rounded-xl py-1.5 text-[11px] font-extrabold transition ${
+              activeTab === "dashboard"
+                ? "bg-[#E8F3E2] text-[#1B4332]"
+                : "text-[#5A6660]"
+            }`}
+          >
+            <span className="text-base leading-none">📋</span>
+            <span className="mt-1">
+              {userId ? `لوحتي (${myListings.length})` : "حسابي"}
+            </span>
+          </button>
+        </div>
+      </nav>
+
       {/* نافذة تسجيل الدخول وإنشاء حساب واستعادة كلمة المرور */}
       {showAuthModal && (
         <div
@@ -1992,11 +2153,11 @@ export default function HomePage() {
             setShowAuthModal(false);
             setPendingAction(null);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-xs sm:items-center sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            className="w-full max-w-md rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-2xl"
           >
             <div className="mb-4 flex items-center justify-between">
               <div>
@@ -2121,7 +2282,7 @@ export default function HomePage() {
               <button
                 type="submit"
                 disabled={authLoading}
-                className="w-full rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
+                className="w-full rounded-xl bg-[#1B4332] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
               >
                 {authLoading
                   ? "جاري التنفيذ..."
@@ -2152,8 +2313,8 @@ export default function HomePage() {
 
       {/* نافذة تعيين كلمة مرور جديدة بعد فتح رابط الإيميل */}
       {showResetModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-2xl">
             <h3 className="text-lg font-extrabold text-[#1B4332]">
               تعيين كلمة مرور جديدة
             </h3>
@@ -2185,7 +2346,7 @@ export default function HomePage() {
               <button
                 type="submit"
                 disabled={resetLoading}
-                className="w-full rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
+                className="w-full rounded-xl bg-[#1B4332] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
               >
                 {resetLoading ? "جاري الحفظ..." : "حفظ كلمة المرور والدخول"}
               </button>
@@ -2194,123 +2355,128 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* نافذة معاينة تفاصيل الإعلان والصورة */}
+      {/* نافذة معاينة تفاصيل الإعلان والصورة مع شريط تواصل مثبت */}
       {selectedListing && (
         <div
           onClick={() => setSelectedListing(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-xs sm:items-center sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white shadow-2xl"
+            className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
           >
-            {selectedListing.imageUrl && (
-              <div className="relative bg-[#111815]">
-                <img
-                  src={selectedListing.imageUrl}
-                  alt={selectedListing.title}
-                  className="max-h-[60vh] w-full object-contain"
-                />
-                <button
-                  type="button"
-                  onClick={() => setSelectedListing(null)}
-                  className="absolute top-3 left-3 rounded-xl bg-black/70 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-black"
-                >
-                  ✕ إغلاق
-                </button>
-              </div>
-            )}
-
-            <div className="p-6">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-lg bg-[#EEF5EB] px-3 py-1 text-xs font-bold text-[#1B4332]">
-                    {selectedListing.categoryLabel}
-                  </span>
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-bold ${
-                      selectedListing.available
-                        ? "bg-[#E6F4EA] text-[#1B4332]"
-                        : "bg-[#F7ECE8] text-[#8A3B2B]"
-                    }`}
-                  >
-                    {selectedListing.available
-                      ? CATEGORY_FORM[selectedListing.category]?.kind ===
-                        "person"
-                        ? "متاح للحجز"
-                        : "متاح الآن"
-                      : CATEGORY_FORM[selectedListing.category]?.kind ===
-                        "person"
-                      ? "غير متاح حالياً"
-                      : "مؤجر حالياً"}
-                  </span>
-                </div>
-
-                {!selectedListing.imageUrl && (
+            <div className="overflow-y-auto">
+              {selectedListing.imageUrl && (
+                <div className="relative bg-[#111815]">
+                  <img
+                    src={selectedListing.imageUrl}
+                    alt={selectedListing.title}
+                    className="max-h-[45vh] w-full object-contain sm:max-h-[55vh]"
+                  />
                   <button
                     type="button"
                     onClick={() => setSelectedListing(null)}
-                    className="rounded-lg px-2.5 py-1 text-sm font-bold text-[#5A6660] hover:bg-[#F3EFE8]"
+                    className="absolute top-3 left-3 rounded-xl bg-black/70 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-black"
                   >
                     ✕ إغلاق
                   </button>
-                )}
-              </div>
+                </div>
+              )}
 
-              <h2 className="text-xl font-extrabold leading-snug text-[#18221D] sm:text-2xl">
-                {selectedListing.title}
-              </h2>
-
-              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-[#5A6660]">
-                <span>
-                  📍 {selectedListing.governorate} • {selectedListing.area}
-                </span>
-                <span>
-                  👤 {selectedListing.provider}{" "}
-                  {selectedListing.verified ? "✓" : ""}
-                </span>
-              </div>
-
-              {(() => {
-                const st = statsFor(selectedListing.id);
-                return (
-                  <div className="mt-3 flex items-center gap-2 text-xs">
-                    <span className="text-sm tracking-wide text-[#C9A227]">
-                      {stars(st.avg)}
+              <div className="p-5 sm:p-6">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-lg bg-[#EEF5EB] px-3 py-1 text-xs font-bold text-[#1B4332]">
+                      {selectedListing.categoryLabel}
                     </span>
-                    <span className="font-bold text-[#384740]">
-                      {st.count > 0
-                        ? `${st.avg.toFixed(1)} (${st.count} تقييم)`
-                        : "لا توجد تقييمات بعد"}
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-bold ${
+                        selectedListing.available
+                          ? "bg-[#E6F4EA] text-[#1B4332]"
+                          : "bg-[#F7ECE8] text-[#8A3B2B]"
+                      }`}
+                    >
+                      {selectedListing.available
+                        ? CATEGORY_FORM[selectedListing.category]?.kind ===
+                          "person"
+                          ? "متاح للحجز"
+                          : "متاح الآن"
+                        : CATEGORY_FORM[selectedListing.category]?.kind ===
+                          "person"
+                        ? "غير متاح حالياً"
+                        : "مؤجر حالياً"}
                     </span>
+                  </div>
+
+                  {!selectedListing.imageUrl && (
                     <button
                       type="button"
-                      onClick={() => openReview(selectedListing)}
-                      className="mr-auto rounded-lg border border-[#D8D1C5] px-3 py-1 font-bold text-[#1B4332] hover:bg-[#EEF5EB]"
+                      onClick={() => setSelectedListing(null)}
+                      className="rounded-lg px-2.5 py-1 text-sm font-bold text-[#5A6660] hover:bg-[#F3EFE8]"
                     >
-                      أضف تقييمك
+                      ✕ إغلاق
                     </button>
-                  </div>
-                );
-              })()}
+                  )}
+                </div>
 
-              <div className="mt-4 rounded-2xl border border-[#EFEAE0] bg-[#FBF9F6] p-4">
-                <p className="mb-1.5 text-xs font-extrabold text-[#1B4332]">
-                  التفاصيل والنبذة الكاملة:
-                </p>
-                <p className="whitespace-pre-line text-sm leading-relaxed text-[#23382E]">
-                  {selectedListing.highlight}
-                </p>
+                <h2 className="text-lg font-extrabold leading-snug text-[#18221D] sm:text-2xl">
+                  {selectedListing.title}
+                </h2>
+
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-[#5A6660]">
+                  <span>
+                    📍 {selectedListing.governorate} • {selectedListing.area}
+                  </span>
+                  <span>
+                    👤 {selectedListing.provider}{" "}
+                    {selectedListing.verified ? "✓" : ""}
+                  </span>
+                </div>
+
+                {(() => {
+                  const st = statsFor(selectedListing.id);
+                  return (
+                    <div className="mt-3 flex items-center gap-2 text-xs">
+                      <span className="text-sm tracking-wide text-[#C9A227]">
+                        {stars(st.avg)}
+                      </span>
+                      <span className="font-bold text-[#384740]">
+                        {st.count > 0
+                          ? `${st.avg.toFixed(1)} (${st.count} تقييم)`
+                          : "لا توجد تقييمات بعد"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openReview(selectedListing)}
+                        className="mr-auto rounded-lg border border-[#D8D1C5] px-3 py-1 font-bold text-[#1B4332] hover:bg-[#EEF5EB]"
+                      >
+                        أضف تقييمك
+                      </button>
+                    </div>
+                  );
+                })()}
+
+                <div className="mt-4 rounded-2xl border border-[#EFEAE0] bg-[#FBF9F6] p-4">
+                  <p className="mb-1.5 text-xs font-extrabold text-[#1B4332]">
+                    التفاصيل والنبذة الكاملة:
+                  </p>
+                  <p className="whitespace-pre-line text-sm leading-relaxed text-[#23382E]">
+                    {selectedListing.highlight}
+                  </p>
+                </div>
               </div>
+            </div>
 
-              <div className="mt-5 flex flex-col justify-between gap-3 border-t border-[#F0ECE4] pt-4 sm:flex-row sm:items-center">
+            {/* شريط السعر والتواصل المثبت في أسفل النافذة */}
+            <div className="shrink-0 border-t border-[#E6E0D6] bg-white px-5 py-3.5 sm:px-6 sm:py-4">
+              <div className="flex items-center justify-between gap-3">
                 <div>
                   <span className="block text-[11px] font-bold text-[#5A6660]">
                     السعر
                   </span>
                   {hasPrice(selectedListing) ? (
                     <>
-                      <span className="text-2xl font-extrabold text-[#1B4332]">
+                      <span className="text-xl font-extrabold text-[#1B4332] sm:text-2xl">
                         {selectedListing.price}
                       </span>{" "}
                       <span className="text-xs font-semibold text-[#5A6660]">
@@ -2318,8 +2484,8 @@ export default function HomePage() {
                       </span>
                     </>
                   ) : (
-                    <span className="text-base font-extrabold text-[#1B4332]">
-                      السعر عند التواصل
+                    <span className="text-sm font-extrabold text-[#1B4332] sm:text-base">
+                      عند التواصل
                     </span>
                   )}
                 </div>
@@ -2335,15 +2501,15 @@ export default function HomePage() {
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() => handleWhatsappClick(selectedListing.id)}
-                      className="rounded-xl bg-[#1B4332] px-5 py-2.5 text-center text-xs font-bold text-white transition hover:bg-[#143326] sm:text-sm"
+                      className="rounded-xl bg-[#1B4332] px-4 py-2.5 text-center text-xs font-bold text-white transition hover:bg-[#143326] sm:px-5 sm:text-sm"
                     >
                       تواصل واتساب
                     </a>
                     <a
                       href={`tel:+${normalizePhone(selectedListing.phone)}`}
-                      className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-4 py-2.5 text-xs font-bold text-[#18221D] transition hover:bg-[#F0ECE4] sm:text-sm"
+                      className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-3.5 py-2.5 text-xs font-bold text-[#18221D] transition hover:bg-[#F0ECE4] sm:px-4 sm:text-sm"
                     >
-                      اتصال مباشر
+                      اتصال
                     </a>
                   </div>
                 )}
@@ -2355,8 +2521,8 @@ export default function HomePage() {
 
       {/* نافذة إضافة أو تعديل إعلان */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-[#1B4332]">
                 {editingListing
@@ -2378,7 +2544,7 @@ export default function HomePage() {
             </div>
 
             <form onSubmit={handleSaveListing} className="space-y-3.5">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-[#384740]">
                     القسم
@@ -2500,7 +2666,7 @@ export default function HomePage() {
                 </>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-[#384740]">
                     {formCfg.areaLabel}
@@ -2673,7 +2839,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={handleAiEnhance}
-                className="w-full rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-4 py-2 text-xs font-extrabold text-[#1B4332] transition hover:bg-[#DFEDE0]"
+                className="w-full rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-4 py-2.5 text-xs font-extrabold text-[#1B4332] transition hover:bg-[#DFEDE0]"
               >
                 صياغة وتحسين الإعلان بالذكاء الاصطناعي
               </button>
@@ -2693,7 +2859,7 @@ export default function HomePage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
+                className="w-full rounded-xl bg-[#1B4332] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
               >
                 {submitting
                   ? "جاري الحفظ..."
@@ -2777,8 +2943,8 @@ export default function HomePage() {
       )}
 
       {reviewTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-6 shadow-xl sm:rounded-2xl">
             <div className="mb-3 flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-lg font-extrabold text-[#1B4332]">
@@ -2836,7 +3002,7 @@ export default function HomePage() {
               <button
                 type="submit"
                 disabled={reviewSubmitting}
-                className="w-full rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
+                className="w-full rounded-xl bg-[#1B4332] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
               >
                 {reviewSubmitting ? "جاري الحفظ..." : "إرسال التقييم"}
               </button>
