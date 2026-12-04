@@ -43,6 +43,14 @@ type CategoryKey =
 type RealCategory = Exclude<CategoryKey, "all">;
 type SortOption = "newest" | "price_asc" | "price_desc" | "rating";
 
+const REPORT_REASONS = [
+  "رقم خاطئ",
+  "إعلان وهمي/نصب",
+  "محتوى غير لائق",
+] as const;
+
+type ReportReason = (typeof REPORT_REASONS)[number];
+
 interface Listing {
   id: number;
   title: string;
@@ -71,6 +79,16 @@ interface Review {
   comment: string | null;
   reviewer: string | null;
   created_at?: string;
+}
+
+interface ListingReport {
+  id: number;
+  listing_id: number;
+  reason: string;
+  details: string | null;
+  reporter_phone: string | null;
+  status: string;
+  created_at: string;
 }
 
 interface AdvertiserProfile {
@@ -539,6 +557,9 @@ export default function HomePage() {
   const [profileFeedback, setProfileFeedback] = useState("");
 
   const [activeTab, setActiveTab] = useState<"browse" | "dashboard">("browse");
+  const [dashboardSection, setDashboardSection] = useState<
+    "listings" | "reports"
+  >("listings");
   const [dashboardFilter, setDashboardFilter] = useState<"mine" | "all">(
     "mine"
   );
@@ -563,6 +584,21 @@ export default function HomePage() {
   const [sortBy, setSortBy] = useState<SortOption>("newest");
 
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
+
+  // حالة الإبلاغ عن إعلان مخالف
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportTarget, setReportTarget] = useState<Listing | null>(null);
+  const [reportReason, setReportReason] = useState<ReportReason>("رقم خاطئ");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportPhone, setReportPhone] = useState("");
+  const [reportError, setReportError] = useState("");
+  const [reportSuccess, setReportSuccess] = useState("");
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+
+  // البلاغات الواردة للأدمن
+  const [reports, setReports] = useState<ListingReport[]>([]);
+  const [reportsLoading, setReportsLoading] = useState(false);
+  const [reportActionId, setReportActionId] = useState<number | null>(null);
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingListing, setEditingListing] = useState<Listing | null>(null);
@@ -599,6 +635,19 @@ export default function HomePage() {
 
   const canManageItem = (item: Listing) =>
     Boolean(userId && (item.isMine || isAdmin));
+
+  const loadReports = async () => {
+    setReportsLoading(true);
+    const { data, error } = await supabase
+      .from("reports")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (!error && data) {
+      setReports(data as ListingReport[]);
+    }
+    setReportsLoading(false);
+  };
 
   const loadAdvertiserProfile = async (uid: string) => {
     const { data } = await supabase
@@ -689,6 +738,9 @@ export default function HomePage() {
     }
     setProfileFeedback("");
     setActiveTab("dashboard");
+    if (isAdminEmail(userEmail)) {
+      loadReports();
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -790,6 +842,7 @@ export default function HomePage() {
       setUserEmail(loggedEmail);
       if (isAdminEmail(loggedEmail)) {
         setDashboardFilter("all");
+        await loadReports();
       }
       if (loggedUser?.id) {
         await loadAdvertiserProfile(loggedUser.id);
@@ -871,6 +924,8 @@ export default function HomePage() {
     await supabase.auth.signOut();
     setUserId(null);
     setUserEmail(null);
+    setReports([]);
+    setDashboardSection("listings");
     setDashboardFilter("mine");
     setProfileName("");
     setProfileArea("");
@@ -957,6 +1012,10 @@ export default function HomePage() {
         await loadAdvertiserProfile(currentUid);
       }
 
+      if (currentIsAdmin && active) {
+        await loadReports();
+      }
+
       const { data, error } = await supabase
         .from("listings")
         .select("*")
@@ -1002,6 +1061,9 @@ export default function HomePage() {
         setUserEmail(nextEmail);
         if (nextUid) {
           loadAdvertiserProfile(nextUid);
+        }
+        if (isAdminEmail(nextEmail)) {
+          loadReports();
         }
         setListings((prev) =>
           prev.map((item) => ({
@@ -1298,6 +1360,124 @@ export default function HomePage() {
     });
   };
 
+  const openReportModalForListing = (item: Listing) => {
+    setReportTarget(item);
+    setReportReason("رقم خاطئ");
+    setReportDetails("");
+    setReportPhone("");
+    setReportError("");
+    setReportSuccess("");
+    setShowReportModal(true);
+  };
+
+  const handleSubmitReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportTarget || reportSubmitting) return;
+
+    setReportError("");
+    setReportSuccess("");
+    setReportSubmitting(true);
+
+    const payload = {
+      listing_id: reportTarget.id,
+      reason: reportReason,
+      details: reportDetails.trim() || null,
+      reporter_phone: reportPhone.replace(/\D/g, "") || null,
+      status: "open",
+    };
+
+    const { data, error } = await supabase
+      .from("reports")
+      .insert(payload)
+      .select()
+      .single();
+
+    setReportSubmitting(false);
+
+    if (error) {
+      setReportError("تعذر إرسال البلاغ حالياً: " + error.message);
+      return;
+    }
+
+    if (data) {
+      setReports((prev) => [data as ListingReport, ...prev]);
+    }
+
+    setReportSuccess("تم استلام بلاغك بنجاح وسيتم مراجعته من الإدارة.");
+    setTimeout(() => {
+      setShowReportModal(false);
+      setReportTarget(null);
+      setReportSuccess("");
+    }, 1100);
+  };
+
+  const handleOpenListingFromReport = (listingId: number) => {
+    const found = listings.find((item) => item.id === listingId);
+    if (!found) {
+      setDbStatus("هذا الإعلان غير متاح أو تم حذفه مسبقاً");
+      return;
+    }
+    setSelectedListing(found);
+  };
+
+  const handleDeleteListingFromReport = async (
+    reportItem: ListingReport
+  ) => {
+    if (!isAdmin || !userId || reportActionId !== null) return;
+    setReportActionId(reportItem.id);
+
+    const targetListing = listings.find(
+      (item) => item.id === reportItem.listing_id
+    );
+
+    if (targetListing) {
+      setListings((prev) => prev.filter((item) => item.id !== targetListing.id));
+
+      if (
+        targetListing.imageUrl &&
+        targetListing.imageUrl.includes("/listing-images/")
+      ) {
+        const storagePath = targetListing.imageUrl.split("/listing-images/")[1];
+        if (storagePath) {
+          await supabase.storage.from("listing-images").remove([storagePath]);
+        }
+      }
+
+      const { error } = await supabase
+        .from("listings")
+        .delete()
+        .eq("id", targetListing.id);
+
+      if (error) {
+        setDbStatus("تعذر حذف الإعلان: " + error.message);
+        setReportActionId(null);
+        return;
+      }
+    }
+
+    await supabase.from("reports").delete().eq("listing_id", reportItem.listing_id);
+    setReports((prev) =>
+      prev.filter((r) => r.listing_id !== reportItem.listing_id)
+    );
+    if (selectedListing?.id === reportItem.listing_id) {
+      setSelectedListing(null);
+    }
+    setDbStatus("تم حذف الإعلان المخالف وبلاغه بنجاح");
+    setReportActionId(null);
+  };
+
+  const handleDismissReport = async (reportId: number) => {
+    if (!isAdmin || reportActionId !== null) return;
+    setReportActionId(reportId);
+
+    const { error } = await supabase.from("reports").delete().eq("id", reportId);
+    if (!error) {
+      setReports((prev) => prev.filter((r) => r.id !== reportId));
+      setDbStatus("تم حذف البلاغ");
+    }
+    setReportActionId(null);
+  };
+
   const toggleAvailability = async (id: number) => {
     const target = listings.find((item) => item.id === id);
     if (!target || !canManageItem(target) || !userId) return;
@@ -1326,6 +1506,10 @@ export default function HomePage() {
     if (!target || !canManageItem(target) || !userId) return;
 
     setListings((prev) => prev.filter((item) => item.id !== id));
+    setReports((prev) => prev.filter((r) => r.listing_id !== id));
+    if (selectedListing?.id === id) {
+      setSelectedListing(null);
+    }
 
     if (target.imageUrl && target.imageUrl.includes("/listing-images/")) {
       const storagePath = target.imageUrl.split("/listing-images/")[1];
@@ -2203,239 +2387,408 @@ export default function HomePage() {
             </div>
           </div>
 
-          <section className="mb-8 rounded-2xl border border-[#E6E0D6] bg-white p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-extrabold text-[#1B4332] sm:text-lg">
-                  ملف المُعلِن وبيانات التواصل الافتراضية
-                </h2>
-                <p className="mt-0.5 text-xs text-[#5A6660]">
-                  احفظ بياناتك الأساسية مرة واحدة لتُملأ تلقائياً عند إضافة
-                  إعلان جديد.
-                </p>
-              </div>
-              <span className="rounded-xl bg-[#FBF9F6] px-3 py-1 text-xs font-bold text-[#384740]">
-                النشر مجاني بالكامل حالياً
-              </span>
-            </div>
-
-            <form
-              onSubmit={handleSaveProfile}
-              className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
-            >
-              <div>
-                <label className="mb-1 block text-xs font-bold text-[#384740]">
-                  اسم المعلن / النشاط
-                </label>
-                <input
-                  type="text"
-                  value={profileName}
-                  onChange={(e) => setProfileName(e.target.value)}
-                  placeholder="مثال: مكتب النيل أو محمود"
-                  className={inputCls}
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-bold text-[#384740]">
-                  المحافظة الافتراضية
-                </label>
-                <select
-                  value={profileGov}
-                  onChange={(e) => setProfileGov(e.target.value)}
-                  className={`${inputCls} font-semibold`}
-                >
-                  {EGYPT_GOVERNORATES.map((gov) => (
-                    <option key={gov} value={gov}>
-                      {gov}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-bold text-[#384740]">
-                  المنطقة / الحي
-                </label>
-                <input
-                  type="text"
-                  value={profileArea}
-                  onChange={(e) => setProfileArea(e.target.value)}
-                  placeholder="مثال: شارع سيتي"
-                  className={inputCls}
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-bold text-[#384740]">
-                  رقم واتساب / موبايل
-                </label>
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  value={profilePhone}
-                  onChange={(e) => setProfilePhone(e.target.value)}
-                  placeholder="مثال: 01012345678"
-                  className={inputCls}
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-4">
-                <button
-                  type="submit"
-                  disabled={profileSaving}
-                  className="rounded-xl bg-[#1B4332] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#143326] disabled:opacity-60 sm:text-sm"
-                >
-                  {profileSaving ? "جاري الحفظ..." : "حفظ بيانات الملف"}
-                </button>
-                {profileFeedback && (
-                  <p className="text-xs font-bold text-[#1B4332]">
-                    {profileFeedback}
-                  </p>
-                )}
-              </div>
-            </form>
-          </section>
-
           {isAdmin && (
-            <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-[#DFD9CE] bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDashboardFilter("all")}
-                  className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
-                    dashboardFilter === "all"
-                      ? "bg-[#1B4332] text-white"
-                      : "bg-[#F4F1EA] text-[#23332B]"
+            <div className="mb-6 flex flex-wrap items-center gap-2 rounded-2xl border border-[#E4DEC9] bg-white p-1.5">
+              <button
+                type="button"
+                onClick={() => setDashboardSection("listings")}
+                className={`rounded-xl px-4 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+                  dashboardSection === "listings"
+                    ? "bg-[#1B4332] text-white shadow-xs"
+                    : "text-[#23332B] hover:bg-[#F3EFE8]"
+                }`}
+              >
+                إدارة الإعلانات ({listings.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDashboardSection("reports");
+                  loadReports();
+                }}
+                className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+                  dashboardSection === "reports"
+                    ? "bg-[#8A3B2B] text-white shadow-xs"
+                    : "text-[#23332B] hover:bg-[#F3EFE8]"
+                }`}
+              >
+                <span>البلاغات الواردة</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] ${
+                    dashboardSection === "reports"
+                      ? "bg-white/20 text-white"
+                      : "bg-[#F7ECE8] text-[#8A3B2B]"
                   }`}
                 >
-                  كل إعلانات المنصة ({listings.length})
-                </button>
+                  {reports.length}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {isAdmin && dashboardSection === "reports" ? (
+            <section className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E0D6] bg-white p-4">
+                <div>
+                  <h2 className="text-base font-extrabold text-[#8A3B2B] sm:text-lg">
+                    البلاغات الواردة على الإعلانات
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#5A6660]">
+                    راجع البلاغات وافتح الإعلان للتحقق أو احذفه مباشرة بضغطة
+                    واحدة.
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setDashboardFilter("mine")}
-                  className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
-                    dashboardFilter === "mine"
-                      ? "bg-[#1B4332] text-white"
-                      : "bg-[#F4F1EA] text-[#23332B]"
-                  }`}
+                  onClick={loadReports}
+                  className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-3 py-1.5 text-xs font-bold text-[#1B4332] hover:bg-[#F0ECE4]"
                 >
-                  إعلاناتي فقط ({myListings.length})
+                  تحديث البلاغات
                 </button>
               </div>
 
-              <input
-                type="text"
-                value={adminSearch}
-                onChange={(e) => setAdminSearch(e.target.value)}
-                placeholder="ابحث باسم المعلن أو العنوان أو رقم الموبايل..."
-                className={`${inputCls} sm:max-w-xs`}
-              />
-            </div>
-          )}
+              {reportsLoading ? (
+                <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center text-sm font-bold text-[#1B4332]">
+                  جاري تحميل البلاغات...
+                </div>
+              ) : reports.length === 0 ? (
+                <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center">
+                  <p className="text-base font-bold text-[#1B4332]">
+                    لا توجد بلاغات واردة حالياً
+                  </p>
+                  <p className="mt-1 text-xs text-[#5A6660]">
+                    أي بلاغ يرسله الزوار من تفاصيل الإعلانات سيظهر هنا فوراً.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {reports.map((rep) => {
+                    const relatedListing = listings.find(
+                      (l) => l.id === rep.listing_id
+                    );
+                    const isBusy = reportActionId === rep.id;
 
-          {dashboardListings.length === 0 && (
-            <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center">
-              <p className="text-base font-bold text-[#1B4332]">
-                مفيش إعلانات مطابقة هنا
-              </p>
-              <p className="mt-1 text-xs text-[#5A6660]">
-                {isAdmin && dashboardFilter === "all"
-                  ? "لا توجد إعلانات مطابقة للبحث في المنصة حالياً."
-                  : "أضف إعلانك الأول وهتتابع هنا المشاهدات ونقرات الواتساب الخاصة بحسابك."}
-              </p>
-            </div>
-          )}
+                    return (
+                      <div
+                        key={rep.id}
+                        className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E6D5D0] bg-white p-4 sm:flex-row sm:items-center sm:p-5"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-lg bg-[#F7ECE8] px-2.5 py-1 text-xs font-extrabold text-[#8A3B2B]">
+                              🚩 {rep.reason}
+                            </span>
+                            <span className="text-xs font-semibold text-[#5A6660]">
+                              رقم الإعلان: #{rep.listing_id}
+                            </span>
+                            {rep.reporter_phone && (
+                              <span className="rounded-full bg-[#F4F1EA] px-2.5 py-0.5 text-[11px] font-bold text-[#23382E]">
+                                رقم المُبلِغ: {rep.reporter_phone}
+                              </span>
+                            )}
+                          </div>
 
-          <div className="space-y-4">
-            {dashboardListings.map((item) => {
-              const personCard =
-                CATEGORY_FORM[item.category]?.kind === "person";
-              return (
-                <div
-                  key={item.id}
-                  className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E6E0D6] bg-white p-4 sm:flex-row sm:items-center sm:p-5"
-                >
-                  <div className="flex items-start gap-3.5">
-                    {item.imageUrl && (
-                      <img
-                        src={item.imageUrl}
-                        alt={item.title}
-                        loading="lazy"
-                        className="h-16 w-20 shrink-0 rounded-xl border border-[#E6E0D6] object-cover"
-                      />
-                    )}
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-lg bg-[#EEF5EB] px-2.5 py-0.5 text-xs font-bold text-[#1B4332]">
-                          {item.categoryLabel}
-                        </span>
-                        <span className="text-xs text-[#5A6660]">
-                          {item.governorate} • {item.area}
-                        </span>
-                        {isAdmin && (
-                          <span className="rounded-full bg-[#F4F1EA] px-2.5 py-0.5 text-[11px] font-bold text-[#23382E]">
-                            المعلن: {item.provider} • {item.phone || "بدون رقم"}
-                          </span>
-                        )}
+                          <h3 className="text-base font-extrabold text-[#18221D]">
+                            {relatedListing
+                              ? relatedListing.title
+                              : "إعلان غير متاح أو تم حذفه"}
+                          </h3>
+
+                          {relatedListing && (
+                            <p className="text-xs font-semibold text-[#47554E]">
+                              المعلن: {relatedListing.provider} •{" "}
+                              {relatedListing.governorate} •{" "}
+                              {relatedListing.phone || "بدون رقم"}
+                            </p>
+                          )}
+
+                          {rep.details && (
+                            <p className="rounded-xl bg-[#FBF9F6] p-2.5 text-xs leading-relaxed text-[#384740]">
+                              {rep.details}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {relatedListing && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                handleOpenListingFromReport(rep.listing_id)
+                              }
+                              className="rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-3.5 py-2 text-xs font-bold text-[#1B4332] transition hover:bg-[#DFEDE0] disabled:opacity-60"
+                            >
+                              فتح الإعلان
+                            </button>
+                          )}
+
+                          {relatedListing && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                handleDeleteListingFromReport(rep)
+                              }
+                              className="rounded-xl bg-[#8A3B2B] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#6F2E21] disabled:opacity-60"
+                            >
+                              {isBusy ? "جاري الحذف..." : "حذف الإعلان"}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleDismissReport(rep.id)}
+                            className="rounded-xl border border-[#D8D1C5] px-3 py-2 text-xs font-bold text-[#5A6660] transition hover:bg-[#F3EFE8] disabled:opacity-60"
+                          >
+                            حذف البلاغ
+                          </button>
+                        </div>
                       </div>
-                      <h3 className="text-base font-extrabold text-[#18221D]">
-                        {item.title}
-                      </h3>
-                      <p className="text-xs font-semibold text-[#47554E]">
-                        السعر:{" "}
-                        {hasPrice(item)
-                          ? `${item.price} ${item.unit}`
-                          : "عند التواصل"}{" "}
-                        • التقييم:{" "}
-                        {statsFor(item.id).count > 0
-                          ? `${statsFor(item.id).avg.toFixed(1)} (${
-                              statsFor(item.id).count
-                            })`
-                          : "-"}{" "}
-                        • المشاهدات: {item.views} • طلبات واتساب:{" "}
-                        {item.whatsappClicks}
-                      </p>
-                    </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          ) : (
+            <>
+              <section className="mb-8 rounded-2xl border border-[#E6E0D6] bg-white p-5">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-[#1B4332] sm:text-lg">
+                      ملف المُعلِن وبيانات التواصل الافتراضية
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#5A6660]">
+                      احفظ بياناتك الأساسية مرة واحدة لتُملأ تلقائياً عند إضافة
+                      إعلان جديد.
+                    </p>
+                  </div>
+                  <span className="rounded-xl bg-[#FBF9F6] px-3 py-1 text-xs font-bold text-[#384740]">
+                    النشر مجاني بالكامل حالياً
+                  </span>
+                </div>
+
+                <form
+                  onSubmit={handleSaveProfile}
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                >
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#384740]">
+                      اسم المعلن / النشاط
+                    </label>
+                    <input
+                      type="text"
+                      value={profileName}
+                      onChange={(e) => setProfileName(e.target.value)}
+                      placeholder="مثال: مكتب النيل أو محمود"
+                      className={inputCls}
+                    />
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditModal(item)}
-                      className="rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-3.5 py-2 text-xs font-bold text-[#1B4332] transition hover:bg-[#DFEDE0]"
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#384740]">
+                      المحافظة الافتراضية
+                    </label>
+                    <select
+                      value={profileGov}
+                      onChange={(e) => setProfileGov(e.target.value)}
+                      className={`${inputCls} font-semibold`}
                     >
-                      تعديل
+                      {EGYPT_GOVERNORATES.map((gov) => (
+                        <option key={gov} value={gov}>
+                          {gov}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#384740]">
+                      المنطقة / الحي
+                    </label>
+                    <input
+                      type="text"
+                      value={profileArea}
+                      onChange={(e) => setProfileArea(e.target.value)}
+                      placeholder="مثال: شارع سيتي"
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#384740]">
+                      رقم واتساب / موبايل
+                    </label>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      value={profilePhone}
+                      onChange={(e) => setProfilePhone(e.target.value)}
+                      placeholder="مثال: 01012345678"
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-4">
+                    <button
+                      type="submit"
+                      disabled={profileSaving}
+                      className="rounded-xl bg-[#1B4332] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#143326] disabled:opacity-60 sm:text-sm"
+                    >
+                      {profileSaving ? "جاري الحفظ..." : "حفظ بيانات الملف"}
                     </button>
+                    {profileFeedback && (
+                      <p className="text-xs font-bold text-[#1B4332]">
+                        {profileFeedback}
+                      </p>
+                    )}
+                  </div>
+                </form>
+              </section>
+
+              {isAdmin && (
+                <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-[#DFD9CE] bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => toggleAvailability(item.id)}
-                      className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                        item.available
-                          ? "bg-[#E6F4EA] text-[#1B4332] hover:bg-[#D5ECDC]"
-                          : "bg-[#F7ECE8] text-[#8A3B2B] hover:bg-[#EFE0DA]"
+                      onClick={() => setDashboardFilter("all")}
+                      className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                        dashboardFilter === "all"
+                          ? "bg-[#1B4332] text-white"
+                          : "bg-[#F4F1EA] text-[#23332B]"
                       }`}
                     >
-                      {item.available
-                        ? personCard
-                          ? "متاح (إخفاء/إيقاف)"
-                          : "متاح (تحويل لمؤجر)"
-                        : personCard
-                        ? "غير متاح (إتاحة)"
-                        : "مؤجر (إتاحة)"}
+                      كل إعلانات المنصة ({listings.length})
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteListing(item.id)}
-                      className="rounded-xl border border-[#E6D5D0] px-3 py-2 text-xs font-bold text-[#8A3B2B] hover:bg-[#FDF6F4]"
+                      onClick={() => setDashboardFilter("mine")}
+                      className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                        dashboardFilter === "mine"
+                          ? "bg-[#1B4332] text-white"
+                          : "bg-[#F4F1EA] text-[#23332B]"
+                      }`}
                     >
-                      حذف نهائي
+                      إعلاناتي فقط ({myListings.length})
                     </button>
                   </div>
+
+                  <input
+                    type="text"
+                    value={adminSearch}
+                    onChange={(e) => setAdminSearch(e.target.value)}
+                    placeholder="ابحث باسم المعلن أو العنوان أو رقم الموبايل..."
+                    className={`${inputCls} sm:max-w-xs`}
+                  />
                 </div>
-              );
-            })}
-          </div>
+              )}
+
+              {dashboardListings.length === 0 && (
+                <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center">
+                  <p className="text-base font-bold text-[#1B4332]">
+                    مفيش إعلانات مطابقة هنا
+                  </p>
+                  <p className="mt-1 text-xs text-[#5A6660]">
+                    {isAdmin && dashboardFilter === "all"
+                      ? "لا توجد إعلانات مطابقة للبحث في المنصة حالياً."
+                      : "أضف إعلانك الأول وهتتابع هنا المشاهدات ونقرات الواتساب الخاصة بحسابك."}
+                  </p>
+                </div>
+              )}
+
+              <div className="space-y-4">
+                {dashboardListings.map((item) => {
+                  const personCard =
+                    CATEGORY_FORM[item.category]?.kind === "person";
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E6E0D6] bg-white p-4 sm:flex-row sm:items-center sm:p-5"
+                    >
+                      <div className="flex items-start gap-3.5">
+                        {item.imageUrl && (
+                          <img
+                            src={item.imageUrl}
+                            alt={item.title}
+                            loading="lazy"
+                            className="h-16 w-20 shrink-0 rounded-xl border border-[#E6E0D6] object-cover"
+                          />
+                        )}
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-lg bg-[#EEF5EB] px-2.5 py-0.5 text-xs font-bold text-[#1B4332]">
+                              {item.categoryLabel}
+                            </span>
+                            <span className="text-xs text-[#5A6660]">
+                              {item.governorate} • {item.area}
+                            </span>
+                            {isAdmin && (
+                              <span className="rounded-full bg-[#F4F1EA] px-2.5 py-0.5 text-[11px] font-bold text-[#23382E]">
+                                المعلن: {item.provider} •{" "}
+                                {item.phone || "بدون رقم"}
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-base font-extrabold text-[#18221D]">
+                            {item.title}
+                          </h3>
+                          <p className="text-xs font-semibold text-[#47554E]">
+                            السعر:{" "}
+                            {hasPrice(item)
+                              ? `${item.price} ${item.unit}`
+                              : "عند التواصل"}{" "}
+                            • التقييم:{" "}
+                            {statsFor(item.id).count > 0
+                              ? `${statsFor(item.id).avg.toFixed(1)} (${
+                                  statsFor(item.id).count
+                                })`
+                              : "-"}{" "}
+                            • المشاهدات: {item.views} • طلبات واتساب:{" "}
+                            {item.whatsappClicks}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditModal(item)}
+                          className="rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-3.5 py-2 text-xs font-bold text-[#1B4332] transition hover:bg-[#DFEDE0]"
+                        >
+                          تعديل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleAvailability(item.id)}
+                          className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                            item.available
+                              ? "bg-[#E6F4EA] text-[#1B4332] hover:bg-[#D5ECDC]"
+                              : "bg-[#F7ECE8] text-[#8A3B2B] hover:bg-[#EFE0DA]"
+                          }`}
+                        >
+                          {item.available
+                            ? personCard
+                              ? "متاح (إخفاء/إيقاف)"
+                              : "متاح (تحويل لمؤجر)"
+                            : personCard
+                            ? "غير متاح (إتاحة)"
+                            : "مؤجر (إتاحة)"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteListing(item.id)}
+                          className="rounded-xl border border-[#E6D5D0] px-3 py-2 text-xs font-bold text-[#8A3B2B] hover:bg-[#FDF6F4]"
+                        >
+                          حذف نهائي
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </main>
       )}
 
@@ -2805,6 +3158,16 @@ export default function HomePage() {
                     {selectedListing.highlight}
                   </p>
                 </div>
+
+                <div className="mt-3 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => openReportModalForListing(selectedListing)}
+                    className="rounded-xl border border-[#E6D5D0] bg-[#FDF6F4] px-3 py-1.5 text-xs font-bold text-[#8A3B2B] transition hover:bg-[#F7ECE8]"
+                  >
+                    🚩 إبلاغ عن إعلان مخالف
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -2855,6 +3218,117 @@ export default function HomePage() {
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showReportModal && reportTarget && (
+        <div
+          onClick={() => {
+            setShowReportModal(false);
+            setReportTarget(null);
+          }}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-xs sm:items-center sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-2xl"
+          >
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-extrabold text-[#8A3B2B]">
+                  🚩 إبلاغ عن إعلان مخالف
+                </h3>
+                <p className="mt-1 line-clamp-1 text-xs text-[#5A6660]">
+                  {reportTarget.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowReportModal(false);
+                  setReportTarget(null);
+                }}
+                className="rounded-lg px-2.5 py-1 text-sm font-bold text-[#5A6660] hover:bg-[#F3EFE8]"
+              >
+                إغلاق
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitReport} className="space-y-3.5">
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-[#384740]">
+                  سبب البلاغ
+                </label>
+                <div className="space-y-2">
+                  {REPORT_REASONS.map((reason) => {
+                    const active = reportReason === reason;
+                    return (
+                      <button
+                        key={reason}
+                        type="button"
+                        onClick={() => setReportReason(reason)}
+                        className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-right text-xs font-extrabold transition sm:text-sm ${
+                          active
+                            ? "border-[#8A3B2B] bg-[#FDF6F4] text-[#8A3B2B]"
+                            : "border-[#DFD9CE] bg-[#FBF9F6] text-[#23332B] hover:bg-[#F3EFE8]"
+                        }`}
+                      >
+                        <span>{reason}</span>
+                        <span>{active ? "●" : "○"}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  تفاصيل إضافية (اختياري)
+                </label>
+                <textarea
+                  rows={2}
+                  value={reportDetails}
+                  onChange={(e) => setReportDetails(e.target.value)}
+                  placeholder="اكتب أي توضيح يساعد الإدارة..."
+                  className={inputCls}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  رقم موبايلك للتواصل عند الحاجة (اختياري)
+                </label>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  value={reportPhone}
+                  onChange={(e) => setReportPhone(e.target.value)}
+                  placeholder="مثال: 01012345678"
+                  className={inputCls}
+                />
+              </div>
+
+              {reportSuccess && (
+                <p className="rounded-xl bg-[#E6F4EA] p-2.5 text-xs font-bold text-[#1B4332]">
+                  {reportSuccess}
+                </p>
+              )}
+
+              {reportError && (
+                <p className="rounded-xl bg-[#F7ECE8] p-2.5 text-xs font-bold text-[#8A3B2B]">
+                  {reportError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={reportSubmitting}
+                className="w-full rounded-xl bg-[#8A3B2B] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#6F2E21] disabled:opacity-60"
+              >
+                {reportSubmitting ? "جاري الإرسال..." : "إرسال البلاغ"}
+              </button>
+            </form>
           </div>
         </div>
       )}
