@@ -575,6 +575,7 @@ export default function HomePage() {
   const [newPhone, setNewPhone] = useState("");
   const [newNotes, setNewNotes] = useState("");
   const [aiDraft, setAiDraft] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
 
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string>("");
@@ -662,6 +663,7 @@ export default function HomePage() {
     setNewPhone(prefillFromProfile ? profilePhone : "");
     setNewNotes("");
     setAiDraft("");
+    setAiLoading(false);
     setNewProvider(prefillFromProfile ? profileName : "");
     setNewSpecialty("");
     setNewExperience("");
@@ -716,6 +718,7 @@ export default function HomePage() {
     setNewExperience("");
     setNewModes([]);
     setAiDraft("");
+    setAiLoading(false);
     setImageFile(null);
     setImagePreview(item.imageUrl || "");
     setRemoveExistingImage(false);
@@ -1048,18 +1051,66 @@ export default function HomePage() {
     return parts.join(" • ");
   };
 
-  const handleAiEnhance = () => {
-    const title = buildTitle().replace(/^ - /, "") || "إعلان مميز";
-    setNewTitle(title);
+  const handleAiEnhance = async () => {
+    if (aiLoading) return;
 
-    const priceText = newPrice ? `${newPrice} ${newUnit}` : "حسب الاتفاق";
-    const details = buildHighlight();
+    const hasInput =
+      newTitle.trim() ||
+      newNotes.trim() ||
+      newSpecialty.trim() ||
+      newProvider.trim();
 
-    setAiDraft(
-      `${title} — ${
-        details ? details + ". " : ""
-      }السعر: ${priceText}. التواصل مباشرة عبر واتساب للحجز والاستفسار.`
-    );
+    if (!hasInput) {
+      setAddError("اكتب أي تفاصيل بسيطة أو عنوان مبدئي الأول عشان الذكاء الاصطناعي يصيغهم لك");
+      return;
+    }
+
+    setAddError("");
+    setAiLoading(true);
+
+    const catObj =
+      CATEGORIES.find((c) => c.key === newCategory) || CATEGORIES[1];
+
+    try {
+      const res = await fetch("/api/enhance-listing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          categoryLabel: catObj.label,
+          governorate: newGov,
+          area: newArea.trim(),
+          provider: newProvider.trim(),
+          specialty: newSpecialty.trim(),
+          experience: newExperience,
+          modes: newModes,
+          price: newPrice.trim(),
+          unit: newUnit,
+          title: newTitle.trim(),
+          notes: newNotes.trim(),
+          isPerson,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        setAddError(data?.error || "تعذر الاتصال بالذكاء الاصطناعي حالياً");
+        setAiLoading(false);
+        return;
+      }
+
+      if (data.title) {
+        setNewTitle(data.title);
+      }
+      if (data.description) {
+        setNewNotes(data.description);
+        setAiDraft(data.description);
+      }
+    } catch {
+      setAddError("تعذر الاتصال بالسيرفر، تأكد من اتصال الإنترنت وحاول تاني");
+    } finally {
+      setAiLoading(false);
+    }
   };
 
   const handleSaveListing = async (e: React.FormEvent) => {
@@ -3108,7 +3159,10 @@ export default function HomePage() {
                 <textarea
                   rows={3}
                   value={newNotes}
-                  onChange={(e) => setNewNotes(e.target.value)}
+                  onChange={(e) => {
+                    setNewNotes(e.target.value);
+                    if (aiDraft) setAiDraft("");
+                  }}
                   placeholder={formCfg.notesPlaceholder}
                   className={inputCls}
                 />
@@ -3117,13 +3171,19 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={handleAiEnhance}
-                className="w-full rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-4 py-2.5 text-xs font-extrabold text-[#1B4332] transition hover:bg-[#DFEDE0]"
+                disabled={aiLoading}
+                className="w-full rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-4 py-2.5 text-xs font-extrabold text-[#1B4332] transition hover:bg-[#DFEDE0] disabled:opacity-60"
               >
-                صياغة وتحسين الإعلان بالذكاء الاصطناعي
+                {aiLoading
+                  ? "✨ جاري صياغة الإعلان بالذكاء الاصطناعي..."
+                  : "✨ صياغة وتحسين الإعلان بالذكاء الاصطناعي"}
               </button>
 
               {aiDraft && (
-                <div className="rounded-xl bg-[#FBF9F6] p-3 text-xs leading-relaxed text-[#23382E]">
+                <div className="rounded-xl border border-[#C8E6B8] bg-[#F4F9F5] p-3 text-xs leading-relaxed text-[#1B4332]">
+                  <span className="mb-1 block font-extrabold">
+                    تمت صياغة العنوان والوصف وتعبئتهما في الخانات فوق ✓
+                  </span>
                   {aiDraft}
                 </div>
               )}
