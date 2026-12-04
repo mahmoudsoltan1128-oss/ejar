@@ -63,6 +63,13 @@ interface Review {
   created_at?: string;
 }
 
+interface AdvertiserProfile {
+  display_name: string;
+  governorate: string;
+  area: string;
+  phone: string;
+}
+
 const EGYPT_GOVERNORATES = [
   "أسيوط",
   "القاهرة",
@@ -514,6 +521,14 @@ export default function HomePage() {
   const [resetError, setResetError] = useState("");
   const [resetLoading, setResetLoading] = useState(false);
 
+  // بيانات ملف المُعلِن المحفوظة
+  const [profileName, setProfileName] = useState("");
+  const [profileGov, setProfileGov] = useState("أسيوط");
+  const [profileArea, setProfileArea] = useState("");
+  const [profilePhone, setProfilePhone] = useState("");
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileFeedback, setProfileFeedback] = useState("");
+
   const [activeTab, setActiveTab] = useState<"browse" | "dashboard">("browse");
   const [listings, setListings] = useState<Listing[]>([]);
   const [loadError, setLoadError] = useState("");
@@ -572,18 +587,70 @@ export default function HomePage() {
   const formCfg = CATEGORY_FORM[newCategory];
   const isPerson = formCfg.kind === "person";
 
-  const resetListingForm = () => {
+  const loadAdvertiserProfile = async (uid: string) => {
+    const { data } = await supabase
+      .from("advertiser_profiles")
+      .select("display_name, governorate, area, phone")
+      .eq("user_id", uid)
+      .maybeSingle();
+
+    if (data) {
+      const p = data as AdvertiserProfile;
+      setProfileName(p.display_name || "");
+      setProfileGov(p.governorate || "أسيوط");
+      setProfileArea(p.area || "");
+      setProfilePhone(p.phone || "");
+    } else {
+      setProfileName("");
+      setProfileGov("أسيوط");
+      setProfileArea("");
+      setProfilePhone("");
+    }
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userId || profileSaving) return;
+
+    setProfileSaving(true);
+    setProfileFeedback("");
+
+    const payload = {
+      user_id: userId,
+      display_name: profileName.trim(),
+      governorate: profileGov,
+      area: profileArea.trim(),
+      phone: profilePhone.replace(/\D/g, ""),
+      updated_at: new Date().toISOString(),
+    };
+
+    const { error } = await supabase
+      .from("advertiser_profiles")
+      .upsert(payload, { onConflict: "user_id" });
+
+    setProfileSaving(false);
+    if (error) {
+      setProfileFeedback("تعذر حفظ بيانات الملف: " + error.message);
+      return;
+    }
+
+    setProfileFeedback(
+      "تم حفظ بيانات ملفك وستُعبّأ تلقائياً في إعلاناتك الجديدة."
+    );
+  };
+
+  const resetListingForm = (prefillFromProfile = false) => {
     setEditingListing(null);
     setNewTitle("");
     setNewCategory("realestate");
-    setNewGov("أسيوط");
-    setNewArea("");
+    setNewGov(prefillFromProfile && profileGov ? profileGov : "أسيوط");
+    setNewArea(prefillFromProfile ? profileArea : "");
     setNewPrice("");
     setNewUnit(CATEGORY_FORM.realestate.units[0]);
-    setNewPhone("");
+    setNewPhone(prefillFromProfile ? profilePhone : "");
     setNewNotes("");
     setAiDraft("");
-    setNewProvider("");
+    setNewProvider(prefillFromProfile ? profileName : "");
     setNewSpecialty("");
     setNewExperience("");
     setNewModes([]);
@@ -606,6 +673,7 @@ export default function HomePage() {
       openAuthForAction("dashboard");
       return;
     }
+    setProfileFeedback("");
     setActiveTab("dashboard");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -615,7 +683,7 @@ export default function HomePage() {
       openAuthForAction("add");
       return;
     }
-    resetListingForm();
+    resetListingForm(true);
     setShowAddModal(true);
   };
 
@@ -704,13 +772,16 @@ export default function HomePage() {
       const loggedUser = data.user;
       setUserId(loggedUser?.id ?? null);
       setUserEmail(loggedUser?.email ?? cleanEmail);
+      if (loggedUser?.id) {
+        await loadAdvertiserProfile(loggedUser.id);
+      }
       setAuthPassword("");
       setShowAuthModal(false);
 
       if (pendingAction === "dashboard") {
         setActiveTab("dashboard");
       } else if (pendingAction === "add") {
-        resetListingForm();
+        resetListingForm(true);
         setShowAddModal(true);
       }
       setPendingAction(null);
@@ -730,12 +801,13 @@ export default function HomePage() {
       if (data.session && data.user) {
         setUserId(data.user.id);
         setUserEmail(data.user.email ?? cleanEmail);
+        await loadAdvertiserProfile(data.user.id);
         setShowAuthModal(false);
 
         if (pendingAction === "dashboard") {
           setActiveTab("dashboard");
         } else if (pendingAction === "add") {
-          resetListingForm();
+          resetListingForm(true);
           setShowAddModal(true);
         }
         setPendingAction(null);
@@ -780,6 +852,10 @@ export default function HomePage() {
     await supabase.auth.signOut();
     setUserId(null);
     setUserEmail(null);
+    setProfileName("");
+    setProfileArea("");
+    setProfilePhone("");
+    setProfileFeedback("");
     setActiveTab("browse");
   };
 
@@ -855,6 +931,10 @@ export default function HomePage() {
         setUserEmail(currentEmail);
       }
 
+      if (currentUid && active) {
+        await loadAdvertiserProfile(currentUid);
+      }
+
       const { data, error } = await supabase
         .from("listings")
         .select("*")
@@ -898,6 +978,9 @@ export default function HomePage() {
         const nextEmail = session?.user?.email ?? null;
         setUserId(nextUid);
         setUserEmail(nextEmail);
+        if (nextUid) {
+          loadAdvertiserProfile(nextUid);
+        }
         setListings((prev) =>
           prev.map((item) => ({
             ...item,
@@ -1017,7 +1100,8 @@ export default function HomePage() {
     const finalPrice = newPrice.trim() || "حسب الاتفاق";
     const finalUnit = newPrice.trim() ? newUnit : "";
     const finalPhone = cleanDigits;
-    const finalProvider = newProvider.trim() || "حسابك على إيجار";
+    const finalProvider =
+      newProvider.trim() || profileName.trim() || "حسابك على إيجار";
     const finalHighlight =
       aiDraft || buildHighlight() || "إعلان جديد مضاف حديثاً • تواصل مباشر";
 
@@ -1105,7 +1189,7 @@ export default function HomePage() {
       setDbStatus("تم حفظ الإعلان في Supabase بنجاح");
     }
 
-    resetListingForm();
+    resetListingForm(false);
     setSubmitting(false);
     setShowAddModal(false);
     setActiveTab("dashboard");
@@ -1581,7 +1665,6 @@ export default function HomePage() {
                 </div>
               </div>
 
-              {/* اقتراحات البحث: شريط أفقي سريع على الموبايل وملتف على الشاشات الكبيرة */}
               <div className="mt-2.5 flex items-center gap-2 overflow-x-auto border-t border-[#F0ECE4] pt-2.5 [scrollbar-width:none] sm:mt-3 sm:flex-wrap sm:pt-3">
                 <span className="shrink-0 text-[11px] font-semibold text-[#68736D] sm:text-xs">
                   بحث سريع:
@@ -1602,7 +1685,6 @@ export default function HomePage() {
 
           <main className="mx-auto max-w-6xl px-4 pb-12 sm:px-6 sm:pb-16">
             <div className="mb-5 space-y-3 sm:mb-6">
-              {/* مفتاح تأجير / خدمات */}
               <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E4DEC9] bg-white p-1.5 sm:max-w-md">
                 {(
                   [
@@ -1643,7 +1725,6 @@ export default function HomePage() {
                 ))}
               </div>
 
-              {/* شريط الأقسام */}
               <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
                 {mode === "rent" ? (
                   <>
@@ -1700,7 +1781,6 @@ export default function HomePage() {
                 )}
               </div>
 
-              {/* شريط أدوات الفرز والحالة وعداد النتائج */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#EAE4D7] bg-white px-3.5 py-2.5">
                 <div className="flex items-center gap-2 text-xs font-extrabold text-[#1B4332]">
                   <span>النتائج: {filteredListings.length}</span>
@@ -1953,9 +2033,14 @@ export default function HomePage() {
         <main className="mx-auto max-w-6xl px-4 py-6 pb-16 sm:px-6 sm:py-8">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h1 className="text-xl font-extrabold text-[#1B4332] sm:text-2xl">
-                لوحة تحكم المُعلِن
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-extrabold text-[#1B4332] sm:text-2xl">
+                  لوحة تحكم المُعلِن
+                </h1>
+                <span className="rounded-full bg-[#E8F3E2] px-3 py-0.5 text-xs font-bold text-[#1B4332]">
+                  فترة إطلاق مجانية
+                </span>
+              </div>
               <p className="mt-1 text-xs font-semibold text-[#47554E]">
                 الحساب: {userEmail}
               </p>
@@ -1998,6 +2083,101 @@ export default function HomePage() {
               </p>
             </div>
           </div>
+
+          {/* قسم ملف المُعلِن وبياناته الأساسية */}
+          <section className="mb-8 rounded-2xl border border-[#E6E0D6] bg-white p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold text-[#1B4332] sm:text-lg">
+                  ملف المُعلِن وبيانات التواصل الافتراضية
+                </h2>
+                <p className="mt-0.5 text-xs text-[#5A6660]">
+                  احفظ بياناتك الأساسية مرة واحدة لتُملأ تلقائياً عند إضافة
+                  إعلان جديد.
+                </p>
+              </div>
+              <span className="rounded-xl bg-[#FBF9F6] px-3 py-1 text-xs font-bold text-[#384740]">
+                النشر مجاني بالكامل حالياً
+              </span>
+            </div>
+
+            <form
+              onSubmit={handleSaveProfile}
+              className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+            >
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  اسم المعلن / النشاط
+                </label>
+                <input
+                  type="text"
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  placeholder="مثال: مكتب النيل أو محمود"
+                  className={inputCls}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  المحافظة الافتراضية
+                </label>
+                <select
+                  value={profileGov}
+                  onChange={(e) => setProfileGov(e.target.value)}
+                  className={`${inputCls} font-semibold`}
+                >
+                  {EGYPT_GOVERNORATES.map((gov) => (
+                    <option key={gov} value={gov}>
+                      {gov}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  المنطقة / الحي
+                </label>
+                <input
+                  type="text"
+                  value={profileArea}
+                  onChange={(e) => setProfileArea(e.target.value)}
+                  placeholder="مثال: شارع سيتي"
+                  className={inputCls}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#384740]">
+                  رقم واتساب / موبايل
+                </label>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  value={profilePhone}
+                  onChange={(e) => setProfilePhone(e.target.value)}
+                  placeholder="مثال: 01012345678"
+                  className={inputCls}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-4">
+                <button
+                  type="submit"
+                  disabled={profileSaving}
+                  className="rounded-xl bg-[#1B4332] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#143326] disabled:opacity-60 sm:text-sm"
+                >
+                  {profileSaving ? "جاري الحفظ..." : "حفظ بيانات الملف"}
+                </button>
+                {profileFeedback && (
+                  <p className="text-xs font-bold text-[#1B4332]">
+                    {profileFeedback}
+                  </p>
+                )}
+              </div>
+            </form>
+          </section>
 
           {myListings.length === 0 && (
             <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center">
@@ -2467,7 +2647,6 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* شريط السعر والتواصل المثبت في أسفل النافذة */}
             <div className="shrink-0 border-t border-[#E6E0D6] bg-white px-5 py-3.5 sm:px-6 sm:py-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -2535,7 +2714,7 @@ export default function HomePage() {
                 type="button"
                 onClick={() => {
                   setShowAddModal(false);
-                  resetListingForm();
+                  resetListingForm(false);
                 }}
                 className="rounded-lg px-2.5 py-1 text-sm font-bold text-[#5A6660] hover:bg-[#F3EFE8]"
               >
