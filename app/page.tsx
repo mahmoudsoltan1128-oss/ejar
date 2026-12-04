@@ -1072,9 +1072,19 @@ export default function HomePage() {
       CATEGORIES.find((c) => c.key === newCategory) || CATEGORIES[1];
 
     try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        setAddError("سجّل دخولك الأول عشان تستخدم الذكاء الاصطناعي");
+        return;
+      }
+
       const res = await fetch("/api/enhance-listing", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           categoryLabel: catObj.label,
           governorate: newGov,
