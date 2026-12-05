@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { supabase } from "./lib/supabase";
 
 // البريد الإلكتروني الخاص بصلاحية الأدمن الكاملة من المتصفح
@@ -3866,6 +3867,19 @@ export default function HomePage() {
           </div>
         </div>
       )}
+
+      <footer className="border-t border-[#E6E0D6] bg-white px-4 py-5 text-xs text-[#5A6660] sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 sm:flex-row">
+          <p className="font-semibold text-[#384740]">
+            إيجار — سوق التأجير والخدمات في مصر
+          </p>
+          <div className="flex items-center gap-4 font-bold text-[#1B4332]">
+            <Link href="/legal" className="hover:underline">
+              شروط الاستخدام وسياسة الخصوصية
+            </Link>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }
