@@ -725,8 +725,17 @@ export default function HomePage() {
 
   const [activeTab, setActiveTab] = useState<"browse" | "dashboard">("browse");
   const [dashboardSection, setDashboardSection] = useState<
-    "listings" | "reports"
+    "listings" | "reports" | "users"
   >("listings");
+
+  // إعادة تعيين كلمة مرور مستخدم (للأدمن)
+  const [adminResetId, setAdminResetId] = useState("");
+  const [adminResetPass, setAdminResetPass] = useState("");
+  const [adminResetLoading, setAdminResetLoading] = useState(false);
+  const [adminResetMsg, setAdminResetMsg] = useState<{
+    type: "ok" | "error";
+    text: string;
+  } | null>(null);
   const [dashboardFilter, setDashboardFilter] = useState<"mine" | "all">(
     "mine"
   );
@@ -1643,6 +1652,72 @@ export default function HomePage() {
     setSubmitting(false);
     setShowAddModal(false);
     setActiveTab("dashboard");
+  };
+
+  const handleAdminResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || adminResetLoading) return;
+
+    const loginId = parseLoginId(adminResetId);
+    if (!loginId) {
+      setAdminResetMsg({
+        type: "error",
+        text: "اكتب رقم موبايل مصري صحيح أو بريد إلكتروني صحيح",
+      });
+      return;
+    }
+    if (adminResetPass.length < 6) {
+      setAdminResetMsg({
+        type: "error",
+        text: "كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف",
+      });
+      return;
+    }
+
+    setAdminResetLoading(true);
+    setAdminResetMsg(null);
+
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        setAdminResetMsg({ type: "error", text: "سجّل الدخول من جديد" });
+        return;
+      }
+
+      const res = await fetch("/api/enhance-listing/admin/reset-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          email: loginId.email,
+          newPassword: adminResetPass,
+        }),
+      });
+      const result = (await res.json().catch(() => ({}))) as {
+        error?: string;
+      };
+
+      if (!res.ok) {
+        setAdminResetMsg({
+          type: "error",
+          text: result.error || "تعذر تغيير كلمة المرور",
+        });
+        return;
+      }
+
+      setAdminResetMsg({
+        type: "ok",
+        text: "تم تغيير كلمة المرور. ابعتها للمستخدم وخليه يدخل بيها.",
+      });
+      setAdminResetPass("");
+    } catch {
+      setAdminResetMsg({ type: "error", text: "حدث خطأ في الاتصال" });
+    } finally {
+      setAdminResetLoading(false);
+    }
   };
 
   const showToast = (message: string) => {
@@ -2865,10 +2940,83 @@ export default function HomePage() {
                   {reports.length}
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={() => setDashboardSection("users")}
+                className={`rounded-xl px-4 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+                  dashboardSection === "users"
+                    ? "bg-[#1B4332] text-white shadow-xs"
+                    : "text-[#23332B] hover:bg-[#F3EFE8]"
+                }`}
+              >
+                المستخدمون
+              </button>
             </div>
           )}
 
-          {isAdmin && dashboardSection === "reports" ? (
+          {isAdmin && dashboardSection === "users" ? (
+            <section className="rounded-2xl border border-[#E6E0D6] bg-white p-4 sm:p-5">
+              <h2 className="text-base font-extrabold text-[#1B4332] sm:text-lg">
+                إعادة تعيين كلمة مرور مستخدم
+              </h2>
+              <p className="mt-0.5 text-xs text-[#5A6660]">
+                لو مستخدم نسي كلمة المرور (خصوصاً حسابات رقم الموبايل)، اكتب رقمه
+                أو إيميله وكلمة مرور جديدة، وابعتها له.
+              </p>
+
+              <form
+                onSubmit={handleAdminResetPassword}
+                className="mt-4 grid gap-3 sm:max-w-md"
+              >
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#384740]">
+                    رقم الموبايل أو البريد الإلكتروني للمستخدم
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={adminResetId}
+                    onChange={(e) => setAdminResetId(e.target.value)}
+                    placeholder="01012345678"
+                    className={`${inputCls} text-left`}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#384740]">
+                    كلمة المرور الجديدة
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={adminResetPass}
+                    onChange={(e) => setAdminResetPass(e.target.value)}
+                    placeholder="6 أحرف على الأقل"
+                    className={`${inputCls} text-left`}
+                  />
+                </div>
+
+                {adminResetMsg && (
+                  <p
+                    className={`rounded-lg px-3 py-2 text-xs font-bold ${
+                      adminResetMsg.type === "ok"
+                        ? "bg-[#E8F3E2] text-[#1B4332]"
+                        : "bg-[#FDF6F4] text-[#8A3B2B]"
+                    }`}
+                  >
+                    {adminResetMsg.text}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={adminResetLoading}
+                  className="rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
+                >
+                  {adminResetLoading ? "جاري التغيير..." : "تغيير كلمة المرور"}
+                </button>
+              </form>
+            </section>
+          ) : isAdmin && dashboardSection === "reports" ? (
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E0D6] bg-white p-4">
                 <div>
