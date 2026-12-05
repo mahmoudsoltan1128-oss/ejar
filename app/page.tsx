@@ -1262,6 +1262,8 @@ export default function HomePage() {
   // البانر يظهر مرة واحدة بس في العمر: أول ما المستخدم يسجّل دخول أو يعمل حساب جديد
   function showInstallBannerOnce() {
     if (isInstalled) return;
+    // من غير نافذة تثبيت جاهزة (وهو مش iPhone) مفيش حاجة مفيدة نعرضها
+    if (!installPrompt && !isIOS) return;
     try {
       if (localStorage.getItem(INSTALL_BANNER_KEY) === "1") return;
       localStorage.setItem(INSTALL_BANNER_KEY, "1");
@@ -1273,8 +1275,12 @@ export default function HomePage() {
 
   async function handleInstallClick() {
     if (!installPrompt) {
-      // مفيش نافذة تثبيت جاهزة (iOS مثلاً): نعرض الشرح اليدوي
-      setShowInstallBanner(true);
+      if (isIOS) {
+        // iPhone مفيهوش نافذة تثبيت: نعرض سطر الشرح القصير
+        setShowInstallBanner(true);
+      } else {
+        showToast("التثبيت مش متاح دلوقتي، افتح الموقع من متصفح Chrome");
+      }
       return;
     }
     try {
@@ -2324,64 +2330,54 @@ export default function HomePage() {
         <div
           role="dialog"
           aria-label="تثبيت تطبيق إيجار"
-          className="fixed right-3 bottom-20 left-3 z-40 rounded-2xl border border-[#DCE3DA] bg-white p-4 shadow-xl sm:right-6 sm:bottom-6 sm:left-auto sm:w-96"
+          className="fixed right-3 bottom-20 left-3 z-40 rounded-2xl border border-[#DCE3DA] bg-white p-3.5 shadow-xl sm:right-6 sm:bottom-6 sm:left-auto sm:w-96"
         >
-          <div className="flex items-start gap-3">
+          <div className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/icon-192.png"
               alt=""
-              className="h-12 w-12 shrink-0 rounded-xl"
+              className="h-11 w-11 shrink-0 rounded-xl"
             />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-extrabold text-[#1B4332]">
-                ثبّت تطبيق إيجار على موبايلك
+                تحب تنزّل تطبيق إيجار؟
               </p>
-              {installPrompt ? (
-                <p className="mt-1 text-xs leading-relaxed text-[#5A6660]">
-                  افتحه بضغطة واحدة من الشاشة الرئيسية زي أي تطبيق.
-                </p>
-              ) : isIOS ? (
-                <p className="mt-1 text-xs leading-relaxed text-[#5A6660]">
-                  من Safari اضغط على زر المشاركة، وبعدين اختار «إضافة إلى
-                  الشاشة الرئيسية».
-                </p>
-              ) : (
-                <p className="mt-1 text-xs leading-relaxed text-[#5A6660]">
-                  افتح قائمة المتصفح (⋮) واختار «تثبيت التطبيق» أو «إضافة
-                  إلى الشاشة الرئيسية».
-                </p>
-              )}
+              <p className="mt-0.5 text-xs leading-relaxed text-[#5A6660]">
+                {installPrompt
+                  ? "هيتحط على شاشة موبايلك وتفتحه بضغطة."
+                  : "اضغط زر المشاركة، وبعدين «إضافة إلى الشاشة الرئيسية»."}
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowInstallBanner(false)}
-              aria-label="إغلاق"
-              className="rounded-lg px-2 py-0.5 text-lg leading-none font-bold text-[#5A6660] hover:bg-[#F3EFE8]"
-            >
-              ×
-            </button>
           </div>
 
           <div className="mt-3 flex items-center gap-2">
-            {installPrompt && (
+            {installPrompt ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleInstallClick}
+                  className="flex-1 rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326]"
+                >
+                  موافق
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowInstallBanner(false)}
+                  className="flex-1 rounded-xl border border-[#D8D1C5] px-4 py-2.5 text-sm font-bold text-[#47554E] transition hover:bg-[#F3EFE8]"
+                >
+                  مش دلوقتي
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
-                onClick={handleInstallClick}
-                className="flex-1 rounded-xl bg-[#1B4332] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#143326]"
+                onClick={() => setShowInstallBanner(false)}
+                className="flex-1 rounded-xl border border-[#D8D1C5] px-4 py-2.5 text-sm font-bold text-[#47554E] transition hover:bg-[#F3EFE8]"
               >
-                تثبيت
+                تمام
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setShowInstallBanner(false)}
-              className={`rounded-xl border border-[#D8D1C5] px-4 py-2 text-sm font-bold text-[#47554E] transition hover:bg-[#F3EFE8] ${
-                installPrompt ? "" : "flex-1"
-              }`}
-            >
-              {installPrompt ? "مش دلوقتي" : "تمام"}
-            </button>
           </div>
         </div>
       )}
