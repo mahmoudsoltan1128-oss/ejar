@@ -123,7 +123,16 @@ interface Listing {
   whatsappClicks: number;
   userId?: string;
   isMine?: boolean;
+  // مدة صلاحية الإعلان: daysLeft = null يعني مفيش تاريخ انتهاء محفوظ
+  expiresAt?: string;
+  daysLeft: number | null;
+  isExpired: boolean;
 }
+
+// الإعلان بيفضل ظاهر للزوار المدة دي، وبعدها يتخفي لحد ما صاحبه يجدده
+const LISTING_LIFETIME_DAYS = 30;
+// بنظهر تنبيه «ينتهي قريباً» وزر التجديد قبل الانتهاء بالأيام دي
+const RENEW_WARNING_DAYS = 7;
 
 interface Review {
   id: number;
@@ -558,6 +567,11 @@ function mapDbRowToListing(
       : row.image_url
       ? [String(row.image_url)]
       : [];
+  const expiresRaw = row.expires_at ? String(row.expires_at) : "";
+  const expiresMs = expiresRaw ? new Date(expiresRaw).getTime() : NaN;
+  const daysLeft = Number.isFinite(expiresMs)
+    ? Math.ceil((expiresMs - Date.now()) / 86400000)
+    : null;
   return {
     id: Number(row.id),
     title: String(row.title ?? ""),
@@ -578,6 +592,9 @@ function mapDbRowToListing(
     whatsappClicks: Number(row.whatsapp_clicks ?? 0),
     userId: rowUserId,
     isMine: Boolean(currentUserId && rowUserId && rowUserId === currentUserId),
+    expiresAt: expiresRaw || undefined,
+    daysLeft,
+    isExpired: daysLeft !== null && daysLeft <= 0,
   };
 }
 
@@ -1347,10 +1364,10 @@ export default function HomePage() {
         );
         if (sharedId) {
           const sharedListing = mapped.find((item) => item.id === sharedId);
-          if (sharedListing) {
+          if (sharedListing && !sharedListing.isExpired) {
             openListingDetails(sharedListing);
           } else {
-            setShareToast("هذا الإعلان غير متاح أو تم حذفه");
+            setShareToast("هذا الإعلان انتهى أو تم حذفه");
             window.setTimeout(() => setShareToast(""), 3000);
           }
           window.history.replaceState({}, "", window.location.pathname);
@@ -1905,6 +1922,46 @@ export default function HomePage() {
     await query;
   };
 
+  const renewListing = async (id: number) => {
+    const target = listings.find((item) => item.id === id);
+    if (!target || !canManageItem(target) || !userId) return;
+
+    const newExpiry = new Date(
+      Date.now() + LISTING_LIFETIME_DAYS * 86400000
+    ).toISOString();
+
+    setListings((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              expiresAt: newExpiry,
+              daysLeft: LISTING_LIFETIME_DAYS,
+              isExpired: false,
+            }
+          : item
+      )
+    );
+
+    let query = supabase
+      .from("listings")
+      .update({ expires_at: newExpiry })
+      .eq("id", id);
+
+    if (!isAdmin) {
+      query = query.eq("user_id", userId);
+    }
+
+    const { error } = await query;
+    if (error) {
+      // رجّع الحالة القديمة لو التجديد فشل
+      setListings((prev) => prev.map((item) => (item.id === id ? target : item)));
+      setDbStatus("تعذر تجديد الإعلان: " + error.message);
+    } else {
+      showToast(`تم تجديد الإعلان ${LISTING_LIFETIME_DAYS} يوم ✓`);
+    }
+  };
+
   const deleteListing = async (id: number) => {
     const target = listings.find((item) => item.id === id);
     if (!target || !canManageItem(target) || !userId) return;
@@ -2073,6 +2130,8 @@ export default function HomePage() {
 
   const filteredListings = listings
     .filter((item) => {
+      // الإعلانات المنتهية مبتظهرش للزوار (صاحبها بيشوفها في لوحته ويجددها)
+      if (item.isExpired) return false;
       const hasQuery = searchQuery.trim().length > 0;
       const matchesCategory =
         selectedCategory === "all"
@@ -3309,6 +3368,16 @@ export default function HomePage() {
                             <span className="text-xs text-[#5A6660]">
                               {item.governorate} • {item.area}
                             </span>
+                            {item.isExpired ? (
+                              <span className="rounded-full bg-[#F7ECE8] px-2.5 py-0.5 text-[11px] font-bold text-[#8A3B2B]">
+                                منتهي • مخفي عن الزوار
+                              </span>
+                            ) : item.daysLeft !== null &&
+                              item.daysLeft <= RENEW_WARNING_DAYS ? (
+                              <span className="rounded-full bg-[#FFF4DB] px-2.5 py-0.5 text-[11px] font-bold text-[#8A6A12]">
+                                ينتهي بعد {item.daysLeft} يوم
+                              </span>
+                            ) : null}
                             {isAdmin && (
                               <span className="rounded-full bg-[#F4F1EA] px-2.5 py-0.5 text-[11px] font-bold text-[#23382E]">
                                 المعلن: {item.provider} •{" "}
@@ -3337,6 +3406,16 @@ export default function HomePage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
+                        {item.daysLeft !== null &&
+                          item.daysLeft <= RENEW_WARNING_DAYS && (
+                            <button
+                              type="button"
+                              onClick={() => renewListing(item.id)}
+                              className="rounded-xl bg-[#1B4332] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#143326]"
+                            >
+                              تجديد {LISTING_LIFETIME_DAYS} يوم
+                            </button>
+                          )}
                         <button
                           type="button"
                           onClick={() => handleOpenEditModal(item)}
