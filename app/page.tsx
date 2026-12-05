@@ -1018,6 +1018,7 @@ export default function HomePage() {
       }
       setAuthPassword("");
       setShowAuthModal(false);
+      showInstallBannerOnce();
 
       if (pendingAction === "dashboard") {
         setActiveTab("dashboard");
@@ -1044,6 +1045,7 @@ export default function HomePage() {
         setUserEmail(data.user.email ?? cleanEmail);
         await loadAdvertiserProfile(data.user.id);
         setShowAuthModal(false);
+        showInstallBannerOnce();
 
         if (pendingAction === "dashboard") {
           setActiveTab("dashboard");
@@ -1195,6 +1197,11 @@ export default function HomePage() {
   }
 
   useEffect(() => {
+    // Service Worker بسيط: مطلوب علشان المتصفح يعتبر الموقع قابل للتثبيت
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
     // لو التطبيق مفتوح كتطبيق مثبّت بالفعل، منعرضش أي حاجة
     const standalone =
       window.matchMedia("(display-mode: standalone)").matches ||
@@ -1209,22 +1216,11 @@ export default function HomePage() {
       (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     setIsIOS(ios);
 
-    // البانر يظهر مرة واحدة بس: أول ما يظهر نسجّل ده في المتصفح
-    const showOnce = () => {
-      try {
-        if (localStorage.getItem(INSTALL_BANNER_KEY) === "1") return;
-        localStorage.setItem(INSTALL_BANNER_KEY, "1");
-      } catch {
-        // لو التخزين مش متاح هنظهر البانر في الجلسة دي بس
-      }
-      setShowInstallBanner(true);
-    };
-
+    // حدث التثبيت بنخزّنه بس، والبانر بيظهر بعد تسجيل الدخول/الحساب الجديد (showInstallBannerOnce)
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setInstallPrompt(e as BeforeInstallPromptEvent);
       setInstallSupported(true);
-      showOnce();
     };
 
     const onInstalled = () => {
@@ -1239,18 +1235,23 @@ export default function HomePage() {
     // أيقونة «تثبيت» ثابتة: بتظهر دايماً طول ما التطبيق مش مثبّت (حتى لو حدث التثبيت لسه ما جاش)
     setInstallSupported(true);
 
-    // iOS مفيهوش beforeinstallprompt، فبنعرض شرح يدوي بعد ثانيتين ونص
-    let timer: number | undefined;
-    if (ios) {
-      timer = window.setTimeout(showOnce, 2500);
-    }
-
     return () => {
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
       window.removeEventListener("appinstalled", onInstalled);
-      if (timer) window.clearTimeout(timer);
     };
   }, []);
+
+  // البانر يظهر مرة واحدة بس في العمر: أول ما المستخدم يسجّل دخول أو يعمل حساب جديد
+  function showInstallBannerOnce() {
+    if (isInstalled) return;
+    try {
+      if (localStorage.getItem(INSTALL_BANNER_KEY) === "1") return;
+      localStorage.setItem(INSTALL_BANNER_KEY, "1");
+    } catch {
+      // لو التخزين مش متاح هنظهر البانر في الجلسة دي بس
+    }
+    setShowInstallBanner(true);
+  }
 
   async function handleInstallClick() {
     if (!installPrompt) {
