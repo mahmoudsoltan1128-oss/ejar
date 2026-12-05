@@ -1105,7 +1105,11 @@ export default function HomePage() {
     const fileName = `${Date.now()}-${Math.random()
       .toString(36)
       .slice(2, 8)}.${fileExt}`;
-    const filePath = `public/${fileName}`;
+    if (!userId) {
+      return { error: "لازم تسجل دخول قبل رفع الصور" };
+    }
+    // كل مستخدم يرفع داخل فولدر باسم الـ user_id بتاعه (مطلوب لسياسات Storage)
+    const filePath = `${userId}/${fileName}`;
 
     const { error } = await supabase.storage
       .from("listing-images")
