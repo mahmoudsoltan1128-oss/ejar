@@ -1236,10 +1236,13 @@ export default function HomePage() {
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     window.addEventListener("appinstalled", onInstalled);
 
-    // iOS مفيهوش beforeinstallprompt، فبنعرض شرح يدوي
+    // زر «تثبيت» يظهر دايماً طالما التطبيق مش مثبّت (حتى لو المتصفح لسه ما بعتش حدث التثبيت)
+    setInstallSupported(true);
+
+    // لو حدث التثبيت ما جاش (iOS أو متصفح مش بيبعته)، نعرض البانر مرة واحدة بشرح يدوي على الموبايل
+    const isMobile = ios || /android|mobile/i.test(navigator.userAgent);
     let timer: number | undefined;
-    if (ios) {
-      setInstallSupported(true);
+    if (isMobile) {
       timer = window.setTimeout(showOnce, 2500);
     }
 
