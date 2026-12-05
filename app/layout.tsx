@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Cairo } from "next/font/google";
+import { Analytics } from "@vercel/analytics/react";
 import "./globals.css";
 
 const cairo = Cairo({
@@ -25,6 +26,7 @@ export default function RootLayout({
         className={`${cairo.className} bg-[#FBF9F6] text-[#18221D] antialiased`}
       >
         {children}
+        <Analytics />
       </body>
     </html>
   );
