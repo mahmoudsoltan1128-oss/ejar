@@ -14,6 +14,15 @@ function isAdminEmail(email: string | null | undefined): boolean {
   return currentClean === adminClean;
 }
 
+// حدث التثبيت الخاص بالمتصفحات المبنية على Chromium (مش موجود في أنواع TypeScript الافتراضية)
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+}
+
+// علشان بانر التثبيت يظهر مرة واحدة بس لكل جهاز
+const INSTALL_BANNER_KEY = "ejar_install_banner_seen";
+
 type CategoryKey =
   | "all"
   | "realestate"
@@ -636,6 +645,14 @@ export default function HomePage() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const isAdmin = isAdminEmail(userEmail);
 
+  // ===== تثبيت التطبيق (PWA) =====
+  const [installPrompt, setInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [installSupported, setInstallSupported] = useState(false);
+  const [isInstalled, setIsInstalled] = useState(false);
+  const [isIOS, setIsIOS] = useState(false);
+  const [showInstallBanner, setShowInstallBanner] = useState(false);
+
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup" | "forgot">(
     "login"
@@ -1128,6 +1145,82 @@ export default function HomePage() {
 
     return { url: data?.publicUrl };
   }
+
+  useEffect(() => {
+    // لو التطبيق مفتوح كتطبيق مثبّت بالفعل، منعرضش أي حاجة
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    if (standalone) {
+      setIsInstalled(true);
+      return;
+    }
+
+    const ios =
+      /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    setIsIOS(ios);
+
+    // البانر يظهر مرة واحدة بس: أول ما يظهر نسجّل ده في المتصفح
+    const showOnce = () => {
+      try {
+        if (localStorage.getItem(INSTALL_BANNER_KEY) === "1") return;
+        localStorage.setItem(INSTALL_BANNER_KEY, "1");
+      } catch {
+        // لو التخزين مش متاح هنظهر البانر في الجلسة دي بس
+      }
+      setShowInstallBanner(true);
+    };
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+      setInstallSupported(true);
+      showOnce();
+    };
+
+    const onInstalled = () => {
+      setIsInstalled(true);
+      setInstallPrompt(null);
+      setShowInstallBanner(false);
+    };
+
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+
+    // iOS مفيهوش beforeinstallprompt، فبنعرض شرح يدوي
+    let timer: number | undefined;
+    if (ios) {
+      setInstallSupported(true);
+      timer = window.setTimeout(showOnce, 2500);
+    }
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onInstalled);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, []);
+
+  async function handleInstallClick() {
+    if (!installPrompt) {
+      // مفيش نافذة تثبيت جاهزة (iOS مثلاً): نعرض الشرح اليدوي
+      setShowInstallBanner(true);
+      return;
+    }
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === "accepted") setIsInstalled(true);
+    } catch {
+      // تجاهل: المستخدم قفل النافذة أو المتصفح رفض
+    }
+    // نافذة التثبيت تتستخدم مرة واحدة بس
+    setInstallPrompt(null);
+    setShowInstallBanner(false);
+  }
+
+  const canShowInstall = installSupported && !isInstalled;
 
   useEffect(() => {
     let active = true;
@@ -1908,6 +2001,30 @@ export default function HomePage() {
           </button>
 
           <div className="flex items-center gap-2 sm:hidden">
+            {canShowInstall && (
+              <button
+                type="button"
+                onClick={handleInstallClick}
+                aria-label="تثبيت التطبيق"
+                title="تثبيت التطبيق"
+                className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#1B4332] bg-white text-[#1B4332] transition hover:bg-[#EEF5EB]"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  <path d="M12 3v12" />
+                  <path d="m7 10 5 5 5-5" />
+                  <path d="M5 21h14" />
+                </svg>
+              </button>
+            )}
             {userId ? (
               <button
                 type="button"
@@ -1935,6 +2052,29 @@ export default function HomePage() {
           </div>
 
           <div className="hidden items-center gap-2 sm:flex">
+            {canShowInstall && (
+              <button
+                type="button"
+                onClick={handleInstallClick}
+                className="flex items-center gap-1.5 rounded-xl border border-[#1B4332] bg-white px-3 py-2 text-sm font-bold text-[#1B4332] transition hover:bg-[#EEF5EB]"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  <path d="M12 3v12" />
+                  <path d="m7 10 5 5 5-5" />
+                  <path d="M5 21h14" />
+                </svg>
+                تثبيت
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setActiveTab("browse")}
@@ -1989,6 +2129,72 @@ export default function HomePage() {
           </div>
         </div>
       </header>
+
+      {showInstallBanner && !isInstalled && (
+        <div
+          role="dialog"
+          aria-label="تثبيت تطبيق إيجار"
+          className="fixed right-3 bottom-20 left-3 z-40 rounded-2xl border border-[#DCE3DA] bg-white p-4 shadow-xl sm:right-6 sm:bottom-6 sm:left-auto sm:w-96"
+        >
+          <div className="flex items-start gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/icon-192.png"
+              alt=""
+              className="h-12 w-12 shrink-0 rounded-xl"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-extrabold text-[#1B4332]">
+                ثبّت تطبيق إيجار على موبايلك
+              </p>
+              {installPrompt ? (
+                <p className="mt-1 text-xs leading-relaxed text-[#5A6660]">
+                  افتحه بضغطة واحدة من الشاشة الرئيسية زي أي تطبيق.
+                </p>
+              ) : isIOS ? (
+                <p className="mt-1 text-xs leading-relaxed text-[#5A6660]">
+                  من Safari اضغط على زر المشاركة، وبعدين اختار «إضافة إلى
+                  الشاشة الرئيسية».
+                </p>
+              ) : (
+                <p className="mt-1 text-xs leading-relaxed text-[#5A6660]">
+                  افتح قائمة المتصفح (⋮) واختار «تثبيت التطبيق» أو «إضافة
+                  إلى الشاشة الرئيسية».
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowInstallBanner(false)}
+              aria-label="إغلاق"
+              className="rounded-lg px-2 py-0.5 text-lg leading-none font-bold text-[#5A6660] hover:bg-[#F3EFE8]"
+            >
+              ×
+            </button>
+          </div>
+
+          <div className="mt-3 flex items-center gap-2">
+            {installPrompt && (
+              <button
+                type="button"
+                onClick={handleInstallClick}
+                className="flex-1 rounded-xl bg-[#1B4332] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#143326]"
+              >
+                تثبيت
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowInstallBanner(false)}
+              className={`rounded-xl border border-[#D8D1C5] px-4 py-2 text-sm font-bold text-[#47554E] transition hover:bg-[#F3EFE8] ${
+                installPrompt ? "" : "flex-1"
+              }`}
+            >
+              {installPrompt ? "مش دلوقتي" : "تمام"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {activeTab === "browse" ? (
         <>

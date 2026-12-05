@@ -1,0 +1,23 @@
+{
+  "name": "إيجار — سوق التأجير والخدمات في مصر",
+  "short_name": "إيجار",
+  "description": "أجّر شقة أو قاعة أو فستان أو اطلب خدمة قريبة منك في مصر",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FBF9F6",
+  "theme_color": "#1B4332",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
