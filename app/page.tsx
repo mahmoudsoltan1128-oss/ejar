@@ -23,6 +23,12 @@ interface BeforeInstallPromptEvent extends Event {
 // علشان بانر التثبيت يظهر مرة واحدة بس لكل جهاز
 const INSTALL_BANNER_KEY = "ejar_install_banner_seen";
 
+// رابط مشاركة الإعلان (بيفتح الإعلان مباشرة لما حد يدخل عليه)
+function getShareUrl(id: number): string {
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  return `${origin}/?ad=${id}`;
+}
+
 // دخول برقم الموبايل: الرقم بيتحوّل في الخلفية لإيميل داخلي ويشتغل على نفس نظام Supabase
 const PHONE_EMAIL_DOMAIN = "phone.ejar.app";
 
@@ -689,6 +695,9 @@ export default function HomePage() {
   const [isIOS, setIsIOS] = useState(false);
   const [showInstallBanner, setShowInstallBanner] = useState(false);
 
+  // رسالة صغيرة بتظهر لحظات (مثلاً: تم نسخ رابط الإعلان)
+  const [shareToast, setShareToast] = useState("");
+
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup" | "forgot">(
     "login"
@@ -1311,12 +1320,26 @@ export default function HomePage() {
         setListings([]);
       } else if (data && data.length > 0) {
         setLoadError("");
-        setListings(
-          data.map((row) =>
-            mapDbRowToListing(row as Record<string, unknown>, currentUid)
-          )
+        const mapped = data.map((row) =>
+          mapDbRowToListing(row as Record<string, unknown>, currentUid)
         );
+        setListings(mapped);
         setDbStatus(`متصل بـ Supabase • ${data.length} إعلان محفوظ`);
+
+        // لو الرابط فيه ?ad=رقم_الإعلان نفتح الإعلان مباشرة
+        const sharedId = Number(
+          new URLSearchParams(window.location.search).get("ad")
+        );
+        if (sharedId) {
+          const sharedListing = mapped.find((item) => item.id === sharedId);
+          if (sharedListing) {
+            openListingDetails(sharedListing);
+          } else {
+            setShareToast("هذا الإعلان غير متاح أو تم حذفه");
+            window.setTimeout(() => setShareToast(""), 3000);
+          }
+          window.history.replaceState({}, "", window.location.pathname);
+        }
       } else {
         setLoadError("");
         setListings([]);
@@ -1620,6 +1643,38 @@ export default function HomePage() {
     setSubmitting(false);
     setShowAddModal(false);
     setActiveTab("dashboard");
+  };
+
+  const showToast = (message: string) => {
+    setShareToast(message);
+    window.setTimeout(() => setShareToast(""), 2500);
+  };
+
+  const handleShareListing = async (item: Listing) => {
+    const url = getShareUrl(item.id);
+    const priceText = hasPrice(item)
+      ? `${item.price} ${item.unit}`.trim()
+      : "السعر عند التواصل";
+    const text = `${item.title}\n📍 ${item.governorate} • ${item.area}\n💰 ${priceText}\nشوف الإعلان على منصة إيجار:`;
+
+    // على الموبايل بتفتح قائمة المشاركة (واتساب وغيره)
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: item.title, text, url });
+        return;
+      } catch (err) {
+        // المستخدم قفل القائمة: مفيش حاجة نعملها
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      }
+    }
+
+    // على الكمبيوتر (أو لو المشاركة مش متاحة) ننسخ النص مع الرابط
+    try {
+      await navigator.clipboard.writeText(`${text}\n${url}`);
+      showToast("تم نسخ رابط الإعلان ✓");
+    } catch {
+      showToast("تعذر نسخ الرابط");
+    }
   };
 
   const openListingDetails = async (item: Listing) => {
@@ -2180,6 +2235,15 @@ export default function HomePage() {
           </div>
         </div>
       </header>
+
+      {shareToast && (
+        <div
+          role="status"
+          className="fixed bottom-24 left-1/2 z-[60] -translate-x-1/2 rounded-xl bg-[#18221D] px-4 py-2 text-xs font-bold text-white shadow-lg"
+        >
+          {shareToast}
+        </div>
+      )}
 
       {showInstallBanner && !isInstalled && (
         <div
@@ -3538,7 +3602,29 @@ export default function HomePage() {
                   </p>
                 </div>
 
-                <div className="mt-3 flex justify-end">
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleShareListing(selectedListing)}
+                    className="flex items-center gap-1.5 rounded-xl border border-[#1B4332] bg-white px-3 py-1.5 text-xs font-bold text-[#1B4332] transition hover:bg-[#EEF5EB]"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-4 w-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden
+                    >
+                      <circle cx="18" cy="5" r="3" />
+                      <circle cx="6" cy="12" r="3" />
+                      <circle cx="18" cy="19" r="3" />
+                      <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
+                    </svg>
+                    مشاركة الإعلان
+                  </button>
                   <button
                     type="button"
                     onClick={() => openReportModalForListing(selectedListing)}
