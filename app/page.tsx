@@ -23,6 +23,42 @@ interface BeforeInstallPromptEvent extends Event {
 // علشان بانر التثبيت يظهر مرة واحدة بس لكل جهاز
 const INSTALL_BANNER_KEY = "ejar_install_banner_seen";
 
+// دخول برقم الموبايل: الرقم بيتحوّل في الخلفية لإيميل داخلي ويشتغل على نفس نظام Supabase
+const PHONE_EMAIL_DOMAIN = "phone.ejar.app";
+
+type LoginId = { email: string; isPhone: boolean };
+
+// بيقبل إيميل أو رقم موبايل مصري (01xxxxxxxxx أو +20...) ويرجّع الإيميل المناسب
+function parseLoginId(raw: string): LoginId | null {
+  const value = raw.trim();
+  if (!value) return null;
+
+  if (value.includes("@")) {
+    return { email: value, isPhone: false };
+  }
+
+  // تحويل الأرقام العربية/الهندية لأرقام إنجليزية ثم حذف أي رموز
+  let digits = value
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/\D/g, "");
+
+  if (digits.startsWith("0020")) digits = digits.slice(4);
+  else if (digits.startsWith("20") && digits.length === 12) digits = digits.slice(2);
+  if (digits.length === 10 && digits.startsWith("1")) digits = "0" + digits;
+
+  if (!/^01[0125]\d{8}$/.test(digits)) return null;
+  return { email: `${digits}@${PHONE_EMAIL_DOMAIN}`, isPhone: true };
+}
+
+// عرض الحساب للمستخدم: الرقم بدل الإيميل الداخلي
+function displayAccount(email: string | null | undefined): string {
+  const e = email ?? "";
+  return e.endsWith(`@${PHONE_EMAIL_DOMAIN}`)
+    ? e.slice(0, -(PHONE_EMAIL_DOMAIN.length + 1))
+    : e;
+}
+
 type CategoryKey =
   | "all"
   | "realestate"
@@ -903,13 +939,25 @@ export default function HomePage() {
     e.preventDefault();
     if (authLoading) return;
 
-    const cleanEmail = authEmail.trim();
-    if (!cleanEmail) {
-      setAuthError("اكتب البريد الإلكتروني");
+    if (!authEmail.trim()) {
+      setAuthError("اكتب رقم الموبايل أو البريد الإلكتروني");
       return;
     }
 
+    const loginId = parseLoginId(authEmail);
+    if (!loginId) {
+      setAuthError("اكتب رقم موبايل مصري صحيح (مثال: 01012345678) أو بريد إلكتروني صحيح");
+      return;
+    }
+    const cleanEmail = loginId.email;
+
     if (authMode === "forgot") {
+      if (loginId.isPhone) {
+        setAuthError(
+          "استعادة كلمة المرور متاحة بالبريد الإلكتروني فقط. لو سجلت برقم الموبايل تواصل مع الدعم."
+        );
+        return;
+      }
       setAuthError("");
       setAuthMessage("");
       setAuthLoading(true);
@@ -1006,7 +1054,7 @@ export default function HomePage() {
         setPendingAction(null);
       } else {
         setAuthMessage(
-          "تم إنشاء الحساب بنجاح! يمكنك تسجيل الدخول الآن بالبريد وكلمة المرور."
+          "تم إنشاء الحساب بنجاح! يمكنك تسجيل الدخول الآن."
         );
         setAuthMode("login");
       }
@@ -2104,7 +2152,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={handleSignOut}
-                title={userEmail || "تسجيل الخروج"}
+                title={displayAccount(userEmail) || "تسجيل الخروج"}
                 className="rounded-xl border border-[#D8D1C5] bg-white px-3 py-2 text-sm font-bold text-[#8A3B2B] transition hover:bg-[#FDF6F4]"
               >
                 خروج
@@ -2670,7 +2718,7 @@ export default function HomePage() {
                 </span>
               </div>
               <p className="mt-1 text-xs font-semibold text-[#47554E]">
-                الحساب: {userEmail}
+                الحساب: {displayAccount(userEmail)}
               </p>
               <p className="mt-0.5 text-xs text-[#5A6660] sm:text-sm">
                 {dbStatus}
@@ -3194,7 +3242,7 @@ export default function HomePage() {
                 <p className="mt-0.5 text-xs text-[#5A6660]">
                   {authMode === "forgot"
                     ? "اكتب بريدك الإلكتروني وهنبعتلك رابط لتعيين كلمة مرور جديدة."
-                    : "أدِر إعلاناتك وتابع المشاهدات وطلبات التواصل بأمان."}
+                    : "ادخل برقم الموبايل أو الإيميل مع كلمة المرور، وأدِر إعلاناتك بأمان."}
                 </p>
               </div>
               <button
@@ -3247,15 +3295,24 @@ export default function HomePage() {
             <form onSubmit={handleAuthSubmit} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-bold text-[#384740]">
-                  البريد الإلكتروني
+                  {authMode === "forgot"
+                    ? "البريد الإلكتروني"
+                    : "رقم الموبايل أو البريد الإلكتروني"}
                 </label>
                 <input
-                  type="email"
+                  type={authMode === "forgot" ? "email" : "text"}
+                  inputMode={authMode === "forgot" ? "email" : "text"}
+                  autoComplete="username"
+                  dir="ltr"
                   required
                   value={authEmail}
                   onChange={(e) => setAuthEmail(e.target.value)}
-                  placeholder="name@example.com"
-                  className={inputCls}
+                  placeholder={
+                    authMode === "forgot"
+                      ? "name@example.com"
+                      : "01012345678 أو name@example.com"
+                  }
+                  className={`${inputCls} text-left`}
                 />
               </div>
 
