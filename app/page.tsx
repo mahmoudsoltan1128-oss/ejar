@@ -129,6 +129,9 @@ interface Listing {
   isExpired: boolean;
 }
 
+// المفضلة بتتحفظ على نفس الجهاز (من غير ما المستخدم يسجّل دخول)
+const FAVORITES_KEY = "ejar_favorites";
+
 // الإعلان بيفضل ظاهر للزوار المدة دي، وبعدها يتخفي لحد ما صاحبه يجدده
 const LISTING_LIFETIME_DAYS = 30;
 // بنظهر تنبيه «ينتهي قريباً» وزر التجديد قبل الانتهاء بالأيام دي
@@ -774,6 +777,8 @@ export default function HomePage() {
   const [showAllCats, setShowAllCats] = useState(false);
   const [catFilter, setCatFilter] = useState("");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>("newest");
 
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
@@ -1230,6 +1235,18 @@ export default function HomePage() {
 
     return { url: data?.publicUrl };
   }
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(FAVORITES_KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) {
+        setFavoriteIds(parsed.map(Number).filter((n) => Number.isFinite(n)));
+      }
+    } catch {
+      // التخزين مش متاح: المفضلة هتشتغل في الجلسة دي بس
+    }
+  }, []);
 
   useEffect(() => {
     // Service Worker بسيط: مطلوب علشان المتصفح يعتبر الموقع قابل للتثبيت
@@ -1922,6 +1939,20 @@ export default function HomePage() {
     await query;
   };
 
+  const toggleFavorite = (id: number) => {
+    setFavoriteIds((prev) => {
+      const next = prev.includes(id)
+        ? prev.filter((x) => x !== id)
+        : [id, ...prev];
+      try {
+        localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
+      } catch {
+        // تجاهل: التخزين مش متاح
+      }
+      return next;
+    });
+  };
+
   const renewListing = async (id: number) => {
     const target = listings.find((item) => item.id === id);
     if (!target || !canManageItem(target) || !userId) return;
@@ -2118,13 +2149,15 @@ export default function HomePage() {
     Boolean(searchQuery.trim()) ||
     governorate !== "كل المحافظات" ||
     selectedCategory !== "all" ||
-    onlyAvailable;
+    onlyAvailable ||
+    onlyFavorites;
 
   const clearAllFilters = () => {
     setSearchQuery("");
     setGovernorate("كل المحافظات");
     setSelectedCategory("all");
     setOnlyAvailable(false);
+    setOnlyFavorites(false);
     setSortBy("newest");
   };
 
@@ -2135,11 +2168,12 @@ export default function HomePage() {
       const hasQuery = searchQuery.trim().length > 0;
       const matchesCategory =
         selectedCategory === "all"
-          ? hasQuery || groupOf(item.category) === mode
+          ? hasQuery || onlyFavorites || groupOf(item.category) === mode
           : item.category === selectedCategory;
       const matchesGov =
         governorate === "كل المحافظات" || item.governorate === governorate;
       const matchesAvailable = !onlyAvailable || item.available;
+      const matchesFavorite = !onlyFavorites || favoriteIds.includes(item.id);
 
       const q = searchQuery.trim().toLowerCase();
       const matchesQuery =
@@ -2170,7 +2204,13 @@ export default function HomePage() {
         (q.includes("شقة") && item.category === "realestate") ||
         matchesCategoryHints(item.category, q);
 
-      return matchesCategory && matchesGov && matchesAvailable && matchesQuery;
+      return (
+        matchesCategory &&
+        matchesGov &&
+        matchesAvailable &&
+        matchesFavorite &&
+        matchesQuery
+      );
     })
     .sort((a, b) => {
       if (sortBy === "price_asc") {
@@ -2673,6 +2713,16 @@ export default function HomePage() {
                     المتاح فقط
                   </label>
 
+                  <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#E4DEC9] bg-[#FBF9F6] px-2.5 py-1.5 text-xs font-bold text-[#23332B]">
+                    <input
+                      type="checkbox"
+                      checked={onlyFavorites}
+                      onChange={(e) => setOnlyFavorites(e.target.checked)}
+                      className="accent-[#1B4332]"
+                    />
+                    ♥ المفضلة ({favoriteIds.length})
+                  </label>
+
                   <select
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as SortOption)}
@@ -2776,6 +2826,7 @@ export default function HomePage() {
                             <span className="rounded-lg bg-[#EEF5EB] px-2.5 py-1 text-xs font-bold text-[#1B4332]">
                               {item.categoryLabel}
                             </span>
+                            <div className="flex items-center gap-2">
                             <span
                               className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
                                 item.available
@@ -2791,6 +2842,24 @@ export default function HomePage() {
                                 ? "غير متاح حالياً"
                                 : "مؤجر حالياً"}
                             </span>
+                              <button
+                                type="button"
+                                onClick={() => toggleFavorite(item.id)}
+                                aria-label={
+                                  favoriteIds.includes(item.id)
+                                    ? "إزالة من المفضلة"
+                                    : "إضافة للمفضلة"
+                                }
+                                aria-pressed={favoriteIds.includes(item.id)}
+                                className={`flex h-7 w-7 items-center justify-center rounded-full border text-sm transition ${
+                                  favoriteIds.includes(item.id)
+                                    ? "border-[#C8453A] bg-[#FDF0EE] text-[#C8453A]"
+                                    : "border-[#E4DEC9] bg-white text-[#8A948E] hover:text-[#C8453A]"
+                                }`}
+                              >
+                                {favoriteIds.includes(item.id) ? "♥" : "♡"}
+                              </button>
+                            </div>
                           </div>
 
                           <button
@@ -3826,6 +3895,7 @@ export default function HomePage() {
                 </div>
 
                 <div className="mt-3 flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => handleShareListing(selectedListing)}
@@ -3848,6 +3918,21 @@ export default function HomePage() {
                     </svg>
                     مشاركة الإعلان
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleFavorite(selectedListing.id)}
+                    aria-pressed={favoriteIds.includes(selectedListing.id)}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                      favoriteIds.includes(selectedListing.id)
+                        ? "border-[#C8453A] bg-[#FDF0EE] text-[#C8453A]"
+                        : "border-[#E4DEC9] bg-white text-[#47554E] hover:text-[#C8453A]"
+                    }`}
+                  >
+                    {favoriteIds.includes(selectedListing.id)
+                      ? "♥ في المفضلة"
+                      : "♡ حفظ في المفضلة"}
+                  </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => openReportModalForListing(selectedListing)}
