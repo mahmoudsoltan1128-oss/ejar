@@ -67,6 +67,7 @@ interface Listing {
   phone: string;
   highlight: string;
   imageUrl?: string;
+  imageUrls: string[];
   views: number;
   whatsappClicks: number;
   userId?: string;
@@ -497,6 +498,15 @@ function mapDbRowToListing(
   currentUserId: string | null
 ): Listing {
   const rowUserId = row.user_id ? String(row.user_id) : undefined;
+  const rawUrls = Array.isArray(row.image_urls)
+    ? (row.image_urls as unknown[]).map((u) => String(u)).filter(Boolean)
+    : [];
+  const imageUrls =
+    rawUrls.length > 0
+      ? rawUrls
+      : row.image_url
+      ? [String(row.image_url)]
+      : [];
   return {
     id: Number(row.id),
     title: String(row.title ?? ""),
@@ -511,7 +521,8 @@ function mapDbRowToListing(
     provider: String(row.provider ?? "معلن على إيجار"),
     phone: String(row.phone ?? ""),
     highlight: String(row.highlight ?? ""),
-    imageUrl: row.image_url ? String(row.image_url) : undefined,
+    imageUrl: imageUrls[0],
+    imageUrls,
     views: Number(row.views ?? 1),
     whatsappClicks: Number(row.whatsapp_clicks ?? 0),
     userId: rowUserId,
@@ -526,6 +537,99 @@ const stars = (avg: number) => {
   const full = Math.round(avg);
   return "★".repeat(full) + "☆".repeat(5 - full);
 };
+
+const MAX_IMAGES = 5;
+
+const storagePathOf = (url: string): string | null =>
+  url.includes("/listing-images/") ? url.split("/listing-images/")[1] : null;
+
+async function removeImagesFromStorage(urls: string[]) {
+  const paths = urls
+    .map(storagePathOf)
+    .filter((p): p is string => Boolean(p));
+  if (paths.length > 0) {
+    await supabase.storage.from("listing-images").remove(paths);
+  }
+}
+
+function ListingGallery({
+  images,
+  title,
+  onClose,
+}: {
+  images: string[];
+  title: string;
+  onClose: () => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const total = images.length;
+  const safeIndex = Math.min(index, total - 1);
+  const go = (delta: number) =>
+    setIndex((i) => (i + delta + total) % total);
+
+  return (
+    <div className="bg-[#111815]">
+      <div className="relative">
+        <img
+          src={images[safeIndex]}
+          alt={`${title} - صورة ${safeIndex + 1}`}
+          className="max-h-[45vh] w-full object-contain sm:max-h-[55vh]"
+        />
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute top-3 left-3 rounded-xl bg-black/70 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-black"
+        >
+          ✕ إغلاق
+        </button>
+
+        {total > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={() => go(-1)}
+              aria-label="الصورة السابقة"
+              className="absolute top-1/2 right-3 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-lg font-bold text-white transition hover:bg-black"
+            >
+              ›
+            </button>
+            <button
+              type="button"
+              onClick={() => go(1)}
+              aria-label="الصورة التالية"
+              className="absolute top-1/2 left-3 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-lg font-bold text-white transition hover:bg-black"
+            >
+              ‹
+            </button>
+            <span className="absolute right-3 bottom-3 rounded-lg bg-black/65 px-2.5 py-1 text-[11px] font-bold text-white">
+              {safeIndex + 1} / {total}
+            </span>
+          </>
+        )}
+      </div>
+
+      {total > 1 && (
+        <div className="flex gap-2 overflow-x-auto p-2.5">
+          {images.map((url, i) => (
+            <button
+              key={url + i}
+              type="button"
+              onClick={() => setIndex(i)}
+              aria-label={`عرض الصورة ${i + 1}`}
+              className={`h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition ${
+                i === safeIndex
+                  ? "border-white"
+                  : "border-transparent opacity-60 hover:opacity-100"
+              }`}
+            >
+              <img src={url} alt="" className="h-full w-full object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function HomePage() {
   const [userId, setUserId] = useState<string | null>(null);
@@ -614,9 +718,10 @@ export default function HomePage() {
   const [aiDraft, setAiDraft] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
 
-  const [imageFile, setImageFile] = useState<File | null>(null);
-  const [imagePreview, setImagePreview] = useState<string>("");
-  const [removeExistingImage, setRemoveExistingImage] = useState(false);
+  const [existingImages, setExistingImages] = useState<string[]>([]);
+  const [newImages, setNewImages] = useState<
+    { file: File; preview: string }[]
+  >([]);
 
   const [newProvider, setNewProvider] = useState("");
   const [newSpecialty, setNewSpecialty] = useState("");
@@ -718,9 +823,8 @@ export default function HomePage() {
     setNewSpecialty("");
     setNewExperience("");
     setNewModes([]);
-    setImageFile(null);
-    setImagePreview("");
-    setRemoveExistingImage(false);
+    setExistingImages([]);
+    setNewImages([]);
     setAddError("");
   };
 
@@ -772,9 +876,8 @@ export default function HomePage() {
     setNewModes([]);
     setAiDraft("");
     setAiLoading(false);
-    setImageFile(null);
-    setImagePreview(item.imageUrl || "");
-    setRemoveExistingImage(false);
+    setExistingImages(item.imageUrls ?? []);
+    setNewImages([]);
     setAddError("");
     setShowAddModal(true);
   };
@@ -951,19 +1054,49 @@ export default function HomePage() {
   };
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] || null;
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (files.length === 0) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      setAddError("حجم الصورة كبير، اختر صورة أقل من 5 ميجابايت");
+    const room = MAX_IMAGES - existingImages.length - newImages.length;
+    if (room <= 0) {
+      setAddError(`الحد الأقصى ${MAX_IMAGES} صور للإعلان`);
       return;
     }
 
-    setAddError("");
-    setImageFile(file);
-    setRemoveExistingImage(false);
-    setImagePreview(URL.createObjectURL(file));
+    const accepted: { file: File; preview: string }[] = [];
+    let errorMsg = "";
+
+    for (const file of files.slice(0, room)) {
+      if (!file.type.startsWith("image/")) {
+        errorMsg = "اختر ملفات صور فقط";
+        continue;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        errorMsg = "في صورة حجمها أكبر من 5 ميجابايت وتم تجاهلها";
+        continue;
+      }
+      accepted.push({ file, preview: URL.createObjectURL(file) });
+    }
+
+    if (files.length > room) {
+      errorMsg = `الحد الأقصى ${MAX_IMAGES} صور، تم تجاهل الباقي`;
+    }
+
+    setAddError(errorMsg);
+    if (accepted.length > 0) {
+      setNewImages((prev) => [...prev, ...accepted]);
+    }
   };
+
+  const removeExistingAt = (i: number) =>
+    setExistingImages((prev) => prev.filter((_, idx) => idx !== i));
+
+  const removeNewAt = (i: number) =>
+    setNewImages((prev) => {
+      URL.revokeObjectURL(prev[i].preview);
+      return prev.filter((_, idx) => idx !== i);
+    });
 
   async function uploadListingImage(
     file: File
@@ -1209,32 +1342,23 @@ export default function HomePage() {
     setAddError("");
     setSubmitting(true);
 
-    let finalImageUrl: string | null = editingListing?.imageUrl ?? null;
-
-    if (removeExistingImage) {
-      finalImageUrl = null;
-    }
-
-    if (imageFile) {
-      const uploadRes = await uploadListingImage(imageFile);
-      if (uploadRes.error) {
-        setAddError("تعذر رفع الصورة: " + uploadRes.error);
+    const uploadedUrls: string[] = [];
+    for (const img of newImages) {
+      const uploadRes = await uploadListingImage(img.file);
+      if (uploadRes.error || !uploadRes.url) {
+        await removeImagesFromStorage(uploadedUrls);
+        setAddError("تعذر رفع الصورة: " + (uploadRes.error ?? "خطأ غير معروف"));
         setSubmitting(false);
         return;
       }
-      finalImageUrl = uploadRes.url ?? null;
+      uploadedUrls.push(uploadRes.url);
     }
 
-    if (
-      editingListing?.imageUrl &&
-      editingListing.imageUrl !== finalImageUrl &&
-      editingListing.imageUrl.includes("/listing-images/")
-    ) {
-      const oldPath = editingListing.imageUrl.split("/listing-images/")[1];
-      if (oldPath) {
-        await supabase.storage.from("listing-images").remove([oldPath]);
-      }
-    }
+    const finalImageUrls = [...existingImages, ...uploadedUrls];
+    const finalImageUrl = finalImageUrls[0] ?? null;
+    const removedUrls = (editingListing?.imageUrls ?? []).filter(
+      (u) => !finalImageUrls.includes(u)
+    );
 
     const catObj =
       CATEGORIES.find((c) => c.key === newCategory) || CATEGORIES[1];
@@ -1267,6 +1391,7 @@ export default function HomePage() {
         phone: finalPhone,
         highlight: finalHighlight,
         image_url: finalImageUrl,
+        image_urls: finalImageUrls,
       };
 
       let updateQuery = supabase
@@ -1296,6 +1421,7 @@ export default function HomePage() {
       setListings((prev) =>
         prev.map((item) => (item.id === editingListing.id ? updated : item))
       );
+      await removeImagesFromStorage(removedUrls);
       setDbStatus("تم تحديث الإعلان بنجاح");
     } else {
       const insertPayload = {
@@ -1312,6 +1438,7 @@ export default function HomePage() {
         phone: finalPhone,
         highlight: finalHighlight,
         image_url: finalImageUrl,
+        image_urls: finalImageUrls,
         views: 1,
         whatsapp_clicks: 0,
         user_id: userId,
@@ -1434,15 +1561,7 @@ export default function HomePage() {
     if (targetListing) {
       setListings((prev) => prev.filter((item) => item.id !== targetListing.id));
 
-      if (
-        targetListing.imageUrl &&
-        targetListing.imageUrl.includes("/listing-images/")
-      ) {
-        const storagePath = targetListing.imageUrl.split("/listing-images/")[1];
-        if (storagePath) {
-          await supabase.storage.from("listing-images").remove([storagePath]);
-        }
-      }
+      await removeImagesFromStorage(targetListing.imageUrls);
 
       const { error } = await supabase
         .from("listings")
@@ -1512,12 +1631,7 @@ export default function HomePage() {
       setSelectedListing(null);
     }
 
-    if (target.imageUrl && target.imageUrl.includes("/listing-images/")) {
-      const storagePath = target.imageUrl.split("/listing-images/")[1];
-      if (storagePath) {
-        await supabase.storage.from("listing-images").remove([storagePath]);
-      }
-    }
+    await removeImagesFromStorage(target.imageUrls);
 
     let query = supabase.from("listings").delete().eq("id", id);
 
@@ -2195,7 +2309,9 @@ export default function HomePage() {
                               className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                             />
                             <span className="absolute bottom-2 left-2 rounded-lg bg-black/65 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
-                              اضغط للتفاصيل والصورة
+                              {item.imageUrls.length > 1
+                                ? `📷 ${item.imageUrls.length} صور • اضغط للتفاصيل`
+                                : "اضغط للتفاصيل والصورة"}
                             </span>
                           </button>
                         )}
@@ -3061,21 +3177,13 @@ export default function HomePage() {
             className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
           >
             <div className="overflow-y-auto">
-              {selectedListing.imageUrl && (
-                <div className="relative bg-[#111815]">
-                  <img
-                    src={selectedListing.imageUrl}
-                    alt={selectedListing.title}
-                    className="max-h-[45vh] w-full object-contain sm:max-h-[55vh]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setSelectedListing(null)}
-                    className="absolute top-3 left-3 rounded-xl bg-black/70 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-black"
-                  >
-                    ✕ إغلاق
-                  </button>
-                </div>
+              {selectedListing.imageUrls.length > 0 && (
+                <ListingGallery
+                  key={selectedListing.id}
+                  images={selectedListing.imageUrls}
+                  title={selectedListing.title}
+                  onClose={() => setSelectedListing(null)}
+                />
               )}
 
               <div className="p-5 sm:p-6">
@@ -3103,7 +3211,7 @@ export default function HomePage() {
                     </span>
                   </div>
 
-                  {!selectedListing.imageUrl && (
+                  {selectedListing.imageUrls.length === 0 && (
                     <button
                       type="button"
                       onClick={() => setSelectedListing(null)}
@@ -3548,10 +3656,66 @@ export default function HomePage() {
 
               <div>
                 <label className="mb-1 block text-xs font-bold text-[#384740]">
-                  صورة الإعلان (اختياري — بحد أقصى 5 ميجابايت)
+                  صور الإعلان (اختياري — حتى {MAX_IMAGES} صور، كل صورة حتى 5
+                  ميجابايت)
                 </label>
 
-                {!imagePreview ? (
+                {(existingImages.length > 0 || newImages.length > 0) && (
+                  <div className="mb-2 grid grid-cols-3 gap-2">
+                    {existingImages.map((url, i) => (
+                      <div
+                        key={url}
+                        className="relative h-24 overflow-hidden rounded-xl border border-[#DFD9CE]"
+                      >
+                        <img
+                          src={url}
+                          alt={`صورة ${i + 1}`}
+                          className="h-full w-full object-cover"
+                        />
+                        {i === 0 && (
+                          <span className="absolute bottom-1 right-1 rounded-md bg-[#1B4332]/90 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            الغلاف
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeExistingAt(i)}
+                          aria-label="إزالة الصورة"
+                          className="absolute top-1 left-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-xs font-bold text-white"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                    {newImages.map((img, i) => (
+                      <div
+                        key={img.preview}
+                        className="relative h-24 overflow-hidden rounded-xl border border-[#DFD9CE]"
+                      >
+                        <img
+                          src={img.preview}
+                          alt={`صورة جديدة ${i + 1}`}
+                          className="h-full w-full object-cover"
+                        />
+                        {existingImages.length === 0 && i === 0 && (
+                          <span className="absolute bottom-1 right-1 rounded-md bg-[#1B4332]/90 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            الغلاف
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeNewAt(i)}
+                          aria-label="إزالة الصورة"
+                          className="absolute top-1 left-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-xs font-bold text-white"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {existingImages.length + newImages.length < MAX_IMAGES && (
                   <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#BFD4C5] bg-[#F4F9F5] px-4 py-5 text-center transition hover:border-[#1B4332] hover:bg-[#E8F3E2]">
                     <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1B4332] text-white">
                       <svg
@@ -3576,49 +3740,23 @@ export default function HomePage() {
                     </div>
                     <div>
                       <p className="text-xs font-extrabold text-[#1B4332]">
-                        اضغط هنا لاختيار صورة من جهازك أو التليفون
+                        {existingImages.length + newImages.length === 0
+                          ? "اضغط هنا لاختيار صور من جهازك أو التليفون"
+                          : "إضافة صور أخرى"}
                       </p>
                       <p className="mt-0.5 text-[11px] text-[#5A6660]">
-                        JPG, PNG, WEBP — حتى 5 ميجابايت
+                        JPG, PNG, WEBP — الأولى هي صورة الغلاف (
+                        {existingImages.length + newImages.length}/{MAX_IMAGES})
                       </p>
                     </div>
                     <input
                       type="file"
                       accept="image/*"
+                      multiple
                       onChange={handleImageSelect}
                       className="hidden"
                     />
                   </label>
-                ) : (
-                  <div className="relative overflow-hidden rounded-xl border border-[#DFD9CE]">
-                    <img
-                      src={imagePreview}
-                      alt="معاينة الصورة"
-                      className="h-36 w-full object-cover"
-                    />
-                    <div className="absolute top-2 left-2 flex gap-1.5">
-                      <label className="cursor-pointer rounded-lg bg-[#1B4332]/90 px-2.5 py-1 text-xs font-bold text-white">
-                        تغيير الصورة
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={handleImageSelect}
-                          className="hidden"
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setImageFile(null);
-                          setImagePreview("");
-                          setRemoveExistingImage(true);
-                        }}
-                        className="rounded-lg bg-black/70 px-2.5 py-1 text-xs font-bold text-white"
-                      >
-                        إزالة
-                      </button>
-                    </div>
-                  </div>
                 )}
               </div>
 
