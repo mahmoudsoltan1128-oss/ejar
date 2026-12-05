@@ -1236,10 +1236,12 @@ export default function HomePage() {
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     window.addEventListener("appinstalled", onInstalled);
 
-    // iOS مفيهوش beforeinstallprompt، فبنعرض شرح يدوي
+    // أيقونة «تثبيت» ثابتة: بتظهر دايماً طول ما التطبيق مش مثبّت (حتى لو حدث التثبيت لسه ما جاش)
+    setInstallSupported(true);
+
+    // iOS مفيهوش beforeinstallprompt، فبنعرض شرح يدوي بعد ثانيتين ونص
     let timer: number | undefined;
     if (ios) {
-      setInstallSupported(true);
       timer = window.setTimeout(showOnce, 2500);
     }
 
