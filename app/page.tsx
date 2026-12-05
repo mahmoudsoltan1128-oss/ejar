@@ -1236,13 +1236,10 @@ export default function HomePage() {
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     window.addEventListener("appinstalled", onInstalled);
 
-    // زر «تثبيت» يظهر دايماً طالما التطبيق مش مثبّت (حتى لو المتصفح لسه ما بعتش حدث التثبيت)
-    setInstallSupported(true);
-
-    // لو حدث التثبيت ما جاش (iOS أو متصفح مش بيبعته)، نعرض البانر مرة واحدة بشرح يدوي على الموبايل
-    const isMobile = ios || /android|mobile/i.test(navigator.userAgent);
+    // iOS مفيهوش beforeinstallprompt، فبنعرض شرح يدوي
     let timer: number | undefined;
-    if (isMobile) {
+    if (ios) {
+      setInstallSupported(true);
       timer = window.setTimeout(showOnce, 2500);
     }
 
@@ -2057,9 +2054,23 @@ export default function HomePage() {
                 type="button"
                 onClick={handleInstallClick}
                 aria-label="تثبيت التطبيق"
-                className="rounded-xl border border-[#1B4332] bg-white px-3 py-1.5 text-xs font-bold text-[#1B4332] transition hover:bg-[#EEF5EB]"
+                title="تثبيت التطبيق"
+                className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#1B4332] bg-white text-[#1B4332] transition hover:bg-[#EEF5EB]"
               >
-                تثبيت
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  <path d="M12 3v12" />
+                  <path d="m7 10 5 5 5-5" />
+                  <path d="M5 21h14" />
+                </svg>
               </button>
             )}
             {userId ? (
@@ -2209,10 +2220,6 @@ export default function HomePage() {
               ×
             </button>
           </div>
-
-          <p className="mt-3 rounded-lg bg-[#F3EFE8] px-3 py-2 text-xs leading-relaxed text-[#47554E]">
-            ولو مش دلوقتي، تقدر تثبّته في أي وقت من زر «تثبيت» اللي فوق في الصفحة.
-          </p>
 
           <div className="mt-3 flex items-center gap-2">
             {installPrompt && (
