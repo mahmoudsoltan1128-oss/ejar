@@ -242,6 +242,26 @@ const POPULAR_AREAS: Record<string, string[]> = {
   ],
 };
 
+// توحيد شكل اسم المنطقة علشان "أسيوط الجديدة" و"اسيوط الجديده" يتحسبوا منطقة واحدة
+function normalizeAreaKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/\s+/g, " ");
+}
+
+// لو المنطقة المكتوبة موجودة بشكل تاني في القايمة، نستخدم الشكل الموحّد
+function canonicalArea(raw: string, known: string[]): string {
+  const name = raw.trim();
+  if (!name) return name;
+  const key = normalizeAreaKey(name);
+  return known.find((k) => normalizeAreaKey(k) === key) ?? name;
+}
+
 type CategoryGroup = "rent" | "service";
 
 const CATEGORIES: {
@@ -1669,7 +1689,8 @@ export default function HomePage() {
     const catObj =
       CATEGORIES.find((c) => c.key === newCategory) || CATEGORIES[1];
     const finalTitle = buildTitle();
-    const finalArea = newArea.trim() || "وسط البلد";
+    const finalArea =
+      canonicalArea(newArea, suggestedFormAreas) || "وسط البلد";
     const finalPrice = newPrice.trim() || "حسب الاتفاق";
     const finalUnit = newPrice.trim() ? newUnit : "";
     const finalPhone = cleanDigits;
@@ -2231,32 +2252,45 @@ export default function HomePage() {
     );
   });
 
-  // المناطق المتاحة للمحافظة المختارة (تظهر تلقائياً عند اختيار محافظة)
-  const availableAreas =
-    governorate === "كل المحافظات"
-      ? []
-      : Array.from(
-          new Set(
-            listings
-              .filter(
-                (i) =>
-                  !i.isExpired &&
-                  i.governorate === governorate &&
-                  i.area.trim()
-              )
-              .map((i) => i.area.trim())
-          )
-        ).sort((a, b) => a.localeCompare(b, "ar"));
+  // المناطق المتاحة للمحافظة المختارة: القايمة الثابتة + أي منطقة الناس كتبتها
+  // وقدام كل منطقة عدد الإعلانات (المناطق اللي فيها إعلانات بتظهر الأول)
+  const areaOptions: { name: string; count: number }[] = (() => {
+    if (governorate === "كل المحافظات") return [];
+    const map = new Map<string, { name: string; count: number }>();
+    const add = (raw: string, counted: boolean) => {
+      const name = raw.trim();
+      if (!name) return;
+      const key = normalizeAreaKey(name);
+      const current = map.get(key);
+      if (current) {
+        if (counted) current.count += 1;
+      } else {
+        map.set(key, { name, count: counted ? 1 : 0 });
+      }
+    };
+    (POPULAR_AREAS[governorate] ?? []).forEach((n) => add(n, false));
+    listings
+      .filter((i) => !i.isExpired && i.governorate === governorate)
+      .forEach((i) => add(i.area, true));
+    return Array.from(map.values()).sort(
+      (a, b) => b.count - a.count || a.name.localeCompare(b.name, "ar")
+    );
+  })();
 
-  // اقتراحات المناطق عند إضافة أو تعديل إعلان
-  const suggestedFormAreas = Array.from(
-    new Set([
+  // اقتراحات المناطق عند إضافة أو تعديل إعلان (من غير تكرار)
+  const suggestedFormAreas: string[] = (() => {
+    const seen = new Map<string, string>();
+    [
       ...(POPULAR_AREAS[newGov] ?? []),
-      ...listings
-        .filter((i) => i.governorate === newGov && i.area.trim())
-        .map((i) => i.area.trim()),
-    ])
-  );
+      ...listings.filter((i) => i.governorate === newGov).map((i) => i.area),
+    ].forEach((raw) => {
+      const name = raw.trim();
+      if (!name) return;
+      const key = normalizeAreaKey(name);
+      if (!seen.has(key)) seen.set(key, name);
+    });
+    return Array.from(seen.values());
+  })();
 
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
@@ -2290,7 +2324,7 @@ export default function HomePage() {
       const matchesArea =
         governorate === "كل المحافظات" ||
         selectedArea === "كل المناطق" ||
-        item.area.trim() === selectedArea;
+        normalizeAreaKey(item.area) === normalizeAreaKey(selectedArea);
       const matchesAvailable = !onlyAvailable || item.available;
       const matchesFavorite = !onlyFavorites || favoriteIds.includes(item.id);
 
@@ -2719,9 +2753,10 @@ export default function HomePage() {
                         <option value="كل المناطق">
                           كل مناطق {governorate}
                         </option>
-                        {availableAreas.map((areaName) => (
-                          <option key={areaName} value={areaName}>
-                            {areaName}
+                        {areaOptions.map((opt) => (
+                          <option key={opt.name} value={opt.name}>
+                            {opt.name}
+                            {opt.count > 0 ? ` (${opt.count})` : ""}
                           </option>
                         ))}
                       </select>
@@ -4582,6 +4617,10 @@ export default function HomePage() {
                     placeholder="مثال: شارع سيتي"
                     className={inputCls}
                   />
+                  <p className="mt-1 text-[11px] text-[#5A6660]">
+                    اختار من المقترحات، ولو منطقتك مش موجودة اكتبها بنفسك وهتظهر
+                    للناس.
+                  </p>
                   {suggestedFormAreas.length > 0 && (
                     <datalist id="ejar-area-suggestions">
                       {suggestedFormAreas.map((areaItem) => (
