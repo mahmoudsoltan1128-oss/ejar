@@ -210,6 +210,38 @@ const EGYPT_GOVERNORATES = [
   "جنوب سيناء",
 ];
 
+// أشهر المناطق المقترحة لتوحيد الأسماء عند إضافة الإعلانات
+const POPULAR_AREAS: Record<string, string[]> = {
+  أسيوط: [
+    "شارع سيتي",
+    "شارع الجمهورية",
+    "شارع الهلالي",
+    "فريال",
+    "شركة فريال",
+    "يسري راغب",
+    "الأزهر",
+    "الوليدية",
+    "الحمراء",
+    "النميس",
+    "مدخل أسيوط",
+    "أسيوط الجديدة",
+    "ميدان المحطة",
+    "المعلمين",
+    "الأربعين",
+    "منقباد",
+    "ديروط",
+    "القوصية",
+    "منفلوط",
+    "أبوتيج",
+    "صدفا",
+    "الغنايم",
+    "ساحل سليم",
+    "البداري",
+    "أبنوب",
+    "الفتح",
+  ],
+};
+
 type CategoryGroup = "rent" | "service";
 
 const CATEGORIES: {
@@ -795,6 +827,7 @@ export default function HomePage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [governorate, setGovernorate] = useState("كل المحافظات");
+  const [selectedArea, setSelectedArea] = useState("كل المناطق");
   const [selectedCategory, setSelectedCategory] = useState<CategoryKey>("all");
   const [mode, setMode] = useState<CategoryGroup>("rent");
   const [showAllCats, setShowAllCats] = useState(false);
@@ -2198,9 +2231,37 @@ export default function HomePage() {
     );
   });
 
+  // المناطق المتاحة للمحافظة المختارة (تظهر تلقائياً عند اختيار محافظة)
+  const availableAreas =
+    governorate === "كل المحافظات"
+      ? []
+      : Array.from(
+          new Set(
+            listings
+              .filter(
+                (i) =>
+                  !i.isExpired &&
+                  i.governorate === governorate &&
+                  i.area.trim()
+              )
+              .map((i) => i.area.trim())
+          )
+        ).sort((a, b) => a.localeCompare(b, "ar"));
+
+  // اقتراحات المناطق عند إضافة أو تعديل إعلان
+  const suggestedFormAreas = Array.from(
+    new Set([
+      ...(POPULAR_AREAS[newGov] ?? []),
+      ...listings
+        .filter((i) => i.governorate === newGov && i.area.trim())
+        .map((i) => i.area.trim()),
+    ])
+  );
+
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
     governorate !== "كل المحافظات" ||
+    selectedArea !== "كل المناطق" ||
     selectedCategory !== "all" ||
     onlyAvailable ||
     onlyFavorites;
@@ -2208,6 +2269,7 @@ export default function HomePage() {
   const clearAllFilters = () => {
     setSearchQuery("");
     setGovernorate("كل المحافظات");
+    setSelectedArea("كل المناطق");
     setSelectedCategory("all");
     setOnlyAvailable(false);
     setOnlyFavorites(false);
@@ -2225,6 +2287,10 @@ export default function HomePage() {
           : item.category === selectedCategory;
       const matchesGov =
         governorate === "كل المحافظات" || item.governorate === governorate;
+      const matchesArea =
+        governorate === "كل المحافظات" ||
+        selectedArea === "كل المناطق" ||
+        item.area.trim() === selectedArea;
       const matchesAvailable = !onlyAvailable || item.available;
       const matchesFavorite = !onlyFavorites || favoriteIds.includes(item.id);
 
@@ -2260,6 +2326,7 @@ export default function HomePage() {
       return (
         matchesCategory &&
         matchesGov &&
+        matchesArea &&
         matchesAvailable &&
         matchesFavorite &&
         matchesQuery
@@ -2565,7 +2632,13 @@ export default function HomePage() {
 
             <div className="relative z-20 mx-auto -mt-4 max-w-5xl rounded-2xl border border-[#E5DFD5] bg-white p-3 shadow-md sm:-mt-7 sm:p-4">
               <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12 md:items-center md:gap-3">
-                <div className="md:col-span-6">
+                <div
+                  className={
+                    governorate !== "كل المحافظات"
+                      ? "md:col-span-5"
+                      : "md:col-span-6"
+                  }
+                >
                   <label className="mb-1 hidden text-[11px] font-bold text-[#5A6660] sm:block">
                     البحث الذكي
                   </label>
@@ -2590,12 +2663,22 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-12 gap-2 md:col-span-6 md:items-end">
+                <div
+                  className={`grid grid-cols-12 gap-2 md:items-end ${
+                    governorate !== "كل المحافظات"
+                      ? "md:col-span-7"
+                      : "md:col-span-6"
+                  }`}
+                >
                   <div
                     className={
-                      hasActiveFilters
-                        ? "col-span-8 md:col-span-8"
-                        : "col-span-12 md:col-span-12"
+                      governorate !== "كل المحافظات"
+                        ? hasActiveFilters
+                          ? "col-span-5"
+                          : "col-span-6"
+                        : hasActiveFilters
+                        ? "col-span-8"
+                        : "col-span-12"
                     }
                   >
                     <label className="mb-1 hidden text-[11px] font-bold text-[#5A6660] sm:block">
@@ -2603,7 +2686,10 @@ export default function HomePage() {
                     </label>
                     <select
                       value={governorate}
-                      onChange={(e) => setGovernorate(e.target.value)}
+                      onChange={(e) => {
+                        setGovernorate(e.target.value);
+                        setSelectedArea("كل المناطق");
+                      }}
                       className="w-full rounded-xl border border-[#DFD9CE] bg-[#FBF9F6] px-3 py-2.5 text-sm font-semibold text-[#18221D] focus:border-[#1B4332] focus:bg-white focus:outline-none"
                     >
                       <option value="كل المحافظات">كل محافظات مصر</option>
@@ -2615,12 +2701,45 @@ export default function HomePage() {
                     </select>
                   </div>
 
+                  {governorate !== "كل المحافظات" && (
+                    <div
+                      className={
+                        hasActiveFilters ? "col-span-4" : "col-span-6"
+                      }
+                    >
+                      <label className="mb-1 hidden text-[11px] font-bold text-[#5A6660] sm:block">
+                        الحي / المنطقة
+                      </label>
+                      <select
+                        value={selectedArea}
+                        onChange={(e) => setSelectedArea(e.target.value)}
+                        aria-label="الحي أو المنطقة"
+                        className="w-full rounded-xl border border-[#DFD9CE] bg-[#FBF9F6] px-3 py-2.5 text-sm font-semibold text-[#18221D] focus:border-[#1B4332] focus:bg-white focus:outline-none"
+                      >
+                        <option value="كل المناطق">
+                          كل مناطق {governorate}
+                        </option>
+                        {availableAreas.map((areaName) => (
+                          <option key={areaName} value={areaName}>
+                            {areaName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
                   {hasActiveFilters && (
-                    <div className="col-span-4 md:col-span-4">
+                    <div
+                      className={
+                        governorate !== "كل المحافظات"
+                          ? "col-span-3"
+                          : "col-span-4"
+                      }
+                    >
                       <button
                         type="button"
                         onClick={clearAllFilters}
-                        className="w-full rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-2.5 py-2.5 text-xs font-extrabold text-[#1B4332] transition hover:bg-[#DFEDE0] sm:text-sm"
+                        className="w-full rounded-xl border border-[#1B4332] bg-[#EEF5EB] px-2 py-2.5 text-xs font-extrabold text-[#1B4332] transition hover:bg-[#DFEDE0] sm:text-sm"
                       >
                         مسح الكل
                       </button>
@@ -2748,6 +2867,11 @@ export default function HomePage() {
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#EAE4D7] bg-white px-3.5 py-2.5">
                 <div className="flex items-center gap-2 text-xs font-extrabold text-[#1B4332]">
                   <span>النتائج: {filteredListings.length}</span>
+                  {selectedArea !== "كل المناطق" && (
+                    <span className="rounded-full bg-[#EEF5EB] px-2.5 py-0.5 text-[11px] font-bold text-[#1B4332]">
+                      📍 {selectedArea}
+                    </span>
+                  )}
                   {searchQuery.trim() && selectedCategory === "all" && (
                     <span className="hidden font-semibold text-[#5A6660] sm:inline">
                       • بحث شامل في التأجير والخدمات
@@ -4452,11 +4576,19 @@ export default function HomePage() {
                   </label>
                   <input
                     type="text"
+                    list="ejar-area-suggestions"
                     value={newArea}
                     onChange={(e) => setNewArea(e.target.value)}
                     placeholder="مثال: شارع سيتي"
                     className={inputCls}
                   />
+                  {suggestedFormAreas.length > 0 && (
+                    <datalist id="ejar-area-suggestions">
+                      {suggestedFormAreas.map((areaItem) => (
+                        <option key={areaItem} value={areaItem} />
+                      ))}
+                    </datalist>
+                  )}
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-bold text-[#384740]">
