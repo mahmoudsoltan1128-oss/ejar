@@ -163,6 +163,23 @@ interface AdvertiserProfile {
   phone: string;
 }
 
+interface AdminUserSummary {
+  id: string;
+  account: string;
+  isPhone: boolean;
+  createdAt: string | null;
+  lastSignInAt: string | null;
+}
+
+interface AdminUserStats {
+  totalUsers: number;
+  todayCount: number;
+  last7DaysCount: number;
+  phoneUsersCount: number;
+  emailUsersCount: number;
+  recentUsers: AdminUserSummary[];
+}
+
 const EGYPT_GOVERNORATES = [
   "أسيوط",
   "القاهرة",
@@ -756,6 +773,12 @@ export default function HomePage() {
     type: "ok" | "error";
     text: string;
   } | null>(null);
+
+  // إحصائيات التسجيلات والمستخدمين (للأدمن)
+  const [userStats, setUserStats] = useState<AdminUserStats | null>(null);
+  const [userStatsLoading, setUserStatsLoading] = useState(false);
+  const [userStatsError, setUserStatsError] = useState("");
+
   const [dashboardFilter, setDashboardFilter] = useState<"mine" | "all">(
     "mine"
   );
@@ -846,6 +869,34 @@ export default function HomePage() {
       setReports(data as ListingReport[]);
     }
     setReportsLoading(false);
+  };
+
+  const loadUserStats = async () => {
+    if (!isAdminEmail(userEmail)) return;
+    setUserStatsLoading(true);
+    setUserStatsError("");
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        setUserStatsError("سجّل الدخول من جديد لعرض الإحصائيات");
+        return;
+      }
+
+      const res = await fetch("/api/enhance-listing/admin/stats", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setUserStatsError(data?.error || "تعذر تحميل إحصائيات المستخدمين");
+        return;
+      }
+      setUserStats(data as AdminUserStats);
+    } catch {
+      setUserStatsError("حدث خطأ في الاتصال أثناء جلب الإحصائيات");
+    } finally {
+      setUserStatsLoading(false);
+    }
   };
 
   const loadAdvertiserProfile = async (uid: string) => {
@@ -1136,6 +1187,8 @@ export default function HomePage() {
     setUserId(null);
     setUserEmail(null);
     setReports([]);
+    setUserStats(null);
+    setUserStatsError("");
     setDashboardSection("listings");
     setDashboardFilter("mine");
     setProfileName("");
@@ -2827,21 +2880,21 @@ export default function HomePage() {
                               {item.categoryLabel}
                             </span>
                             <div className="flex items-center gap-2">
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                                item.available
-                                  ? "bg-[#E6F4EA] text-[#1B4332]"
-                                  : "bg-[#F7ECE8] text-[#8A3B2B]"
-                              }`}
-                            >
-                              {item.available
-                                ? personCard
-                                  ? "متاح للحجز"
-                                  : "متاح الآن"
-                                : personCard
-                                ? "غير متاح حالياً"
-                                : "مؤجر حالياً"}
-                            </span>
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                                  item.available
+                                    ? "bg-[#E6F4EA] text-[#1B4332]"
+                                    : "bg-[#F7ECE8] text-[#8A3B2B]"
+                                }`}
+                              >
+                                {item.available
+                                  ? personCard
+                                    ? "متاح للحجز"
+                                    : "متاح الآن"
+                                  : personCard
+                                  ? "غير متاح حالياً"
+                                  : "مؤجر حالياً"}
+                              </span>
                               <button
                                 type="button"
                                 onClick={() => toggleFavorite(item.id)}
@@ -3066,7 +3119,10 @@ export default function HomePage() {
               </button>
               <button
                 type="button"
-                onClick={() => setDashboardSection("users")}
+                onClick={() => {
+                  setDashboardSection("users");
+                  loadUserStats();
+                }}
                 className={`rounded-xl px-4 py-2.5 text-xs font-extrabold transition sm:text-sm ${
                   dashboardSection === "users"
                     ? "bg-[#1B4332] text-white shadow-xs"
@@ -3079,67 +3135,204 @@ export default function HomePage() {
           )}
 
           {isAdmin && dashboardSection === "users" ? (
-            <section className="rounded-2xl border border-[#E6E0D6] bg-white p-4 sm:p-5">
-              <h2 className="text-base font-extrabold text-[#1B4332] sm:text-lg">
-                إعادة تعيين كلمة مرور مستخدم
-              </h2>
-              <p className="mt-0.5 text-xs text-[#5A6660]">
-                لو مستخدم نسي كلمة المرور (خصوصاً حسابات رقم الموبايل)، اكتب رقمه
-                أو إيميله وكلمة مرور جديدة، وابعتها له.
-              </p>
-
-              <form
-                onSubmit={handleAdminResetPassword}
-                className="mt-4 grid gap-3 sm:max-w-md"
-              >
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-[#384740]">
-                    رقم الموبايل أو البريد الإلكتروني للمستخدم
-                  </label>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={adminResetId}
-                    onChange={(e) => setAdminResetId(e.target.value)}
-                    placeholder="01012345678"
-                    className={`${inputCls} text-left`}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-[#384740]">
-                    كلمة المرور الجديدة
-                  </label>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={adminResetPass}
-                    onChange={(e) => setAdminResetPass(e.target.value)}
-                    placeholder="6 أحرف على الأقل"
-                    className={`${inputCls} text-left`}
-                  />
+            <div className="space-y-5">
+              <section className="rounded-2xl border border-[#E6E0D6] bg-white p-4 sm:p-5">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-[#1B4332] sm:text-lg">
+                      إحصائيات التسجيلات والزوار
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#5A6660]">
+                      أرقام الحسابات المسجلة فعلياً على المنصة.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={loadUserStats}
+                      disabled={userStatsLoading}
+                      className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-3 py-1.5 text-xs font-bold text-[#1B4332] hover:bg-[#F0ECE4] disabled:opacity-60"
+                    >
+                      {userStatsLoading ? "جاري التحديث..." : "تحديث الأرقام"}
+                    </button>
+                    <a
+                      href="https://vercel.com/dashboard"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-xl bg-[#1B4332] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#143326]"
+                    >
+                      زوار الموقع (Vercel) ↗
+                    </a>
+                  </div>
                 </div>
 
-                {adminResetMsg && (
-                  <p
-                    className={`rounded-lg px-3 py-2 text-xs font-bold ${
-                      adminResetMsg.type === "ok"
-                        ? "bg-[#E8F3E2] text-[#1B4332]"
-                        : "bg-[#FDF6F4] text-[#8A3B2B]"
-                    }`}
-                  >
-                    {adminResetMsg.text}
+                {userStatsError && (
+                  <p className="mb-3 rounded-xl bg-[#FDF6F4] p-2.5 text-xs font-bold text-[#8A3B2B]">
+                    {userStatsError}
                   </p>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={adminResetLoading}
-                  className="rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+                  <div className="rounded-xl border border-[#EFEAE0] bg-[#FBF9F6] p-3.5">
+                    <p className="text-[11px] font-bold text-[#5A6660]">
+                      إجمالي المسجلين
+                    </p>
+                    <p className="mt-1 text-2xl font-extrabold text-[#1B4332]">
+                      {userStats ? userStats.totalUsers : "—"}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#EFEAE0] bg-[#FBF9F6] p-3.5">
+                    <p className="text-[11px] font-bold text-[#5A6660]">
+                      مسجلين اليوم
+                    </p>
+                    <p className="mt-1 text-2xl font-extrabold text-[#1B4332]">
+                      {userStats ? userStats.todayCount : "—"}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#EFEAE0] bg-[#FBF9F6] p-3.5">
+                    <p className="text-[11px] font-bold text-[#5A6660]">
+                      آخر 7 أيام
+                    </p>
+                    <p className="mt-1 text-2xl font-extrabold text-[#1B4332]">
+                      {userStats ? userStats.last7DaysCount : "—"}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#EFEAE0] bg-[#FBF9F6] p-3.5">
+                    <p className="text-[11px] font-bold text-[#5A6660]">
+                      موبايل / إيميل
+                    </p>
+                    <p className="mt-1 text-lg font-extrabold text-[#1B4332]">
+                      {userStats
+                        ? `${userStats.phoneUsersCount} / ${userStats.emailUsersCount}`
+                        : "—"}
+                    </p>
+                  </div>
+                </div>
+
+                {userStats && userStats.recentUsers.length > 0 && (
+                  <div className="mt-4 overflow-x-auto">
+                    <p className="mb-2 text-xs font-extrabold text-[#384740]">
+                      آخر الحسابات المسجلة:
+                    </p>
+                    <table className="w-full text-right text-xs">
+                      <thead>
+                        <tr className="border-b border-[#EFEAE0] text-[#5A6660]">
+                          <th className="py-2 pl-3 font-bold">الحساب</th>
+                          <th className="py-2 pl-3 font-bold">النوع</th>
+                          <th className="py-2 pl-3 font-bold">تاريخ التسجيل</th>
+                          <th className="py-2 font-bold">آخر دخول</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F4F1EA]">
+                        {userStats.recentUsers.map((u) => (
+                          <tr key={u.id}>
+                            <td
+                              dir="ltr"
+                              className="py-2 pl-3 text-right font-bold text-[#18221D]"
+                            >
+                              {u.account}
+                            </td>
+                            <td className="py-2 pl-3">
+                              <span className="rounded-full bg-[#EEF5EB] px-2 py-0.5 text-[11px] font-bold text-[#1B4332]">
+                                {u.isPhone ? "موبايل" : "إيميل"}
+                              </span>
+                            </td>
+                            <td className="py-2 pl-3 text-[#47554E]">
+                              {u.createdAt
+                                ? new Date(u.createdAt).toLocaleDateString(
+                                    "ar-EG",
+                                    {
+                                      year: "numeric",
+                                      month: "short",
+                                      day: "numeric",
+                                    }
+                                  )
+                                : "—"}
+                            </td>
+                            <td className="py-2 text-[#47554E]">
+                              {u.lastSignInAt
+                                ? new Date(u.lastSignInAt).toLocaleDateString(
+                                    "ar-EG",
+                                    {
+                                      year: "numeric",
+                                      month: "short",
+                                      day: "numeric",
+                                    }
+                                  )
+                                : "لم يدخل بعد"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              <section className="rounded-2xl border border-[#E6E0D6] bg-white p-4 sm:p-5">
+                <h2 className="text-base font-extrabold text-[#1B4332] sm:text-lg">
+                  إعادة تعيين كلمة مرور مستخدم
+                </h2>
+                <p className="mt-0.5 text-xs text-[#5A6660]">
+                  لو مستخدم نسي كلمة المرور (خصوصاً حسابات رقم الموبايل)، اكتب
+                  رقمه أو إيميله وكلمة مرور جديدة، وابعتها له.
+                </p>
+
+                <form
+                  onSubmit={handleAdminResetPassword}
+                  className="mt-4 grid gap-3 sm:max-w-md"
                 >
-                  {adminResetLoading ? "جاري التغيير..." : "تغيير كلمة المرور"}
-                </button>
-              </form>
-            </section>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#384740]">
+                      رقم الموبايل أو البريد الإلكتروني للمستخدم
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={adminResetId}
+                      onChange={(e) => setAdminResetId(e.target.value)}
+                      placeholder="01012345678"
+                      className={`${inputCls} text-left`}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#384740]">
+                      كلمة المرور الجديدة
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={adminResetPass}
+                      onChange={(e) => setAdminResetPass(e.target.value)}
+                      placeholder="6 أحرف على الأقل"
+                      className={`${inputCls} text-left`}
+                    />
+                  </div>
+
+                  {adminResetMsg && (
+                    <p
+                      className={`rounded-lg px-3 py-2 text-xs font-bold ${
+                        adminResetMsg.type === "ok"
+                          ? "bg-[#E8F3E2] text-[#1B4332]"
+                          : "bg-[#FDF6F4] text-[#8A3B2B]"
+                      }`}
+                    >
+                      {adminResetMsg.text}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={adminResetLoading}
+                    className="rounded-xl bg-[#1B4332] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326] disabled:opacity-60"
+                  >
+                    {adminResetLoading
+                      ? "جاري التغيير..."
+                      : "تغيير كلمة المرور"}
+                  </button>
+                </form>
+              </section>
+            </div>
           ) : isAdmin && dashboardSection === "reports" ? (
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E0D6] bg-white p-4">
@@ -3896,42 +4089,42 @@ export default function HomePage() {
 
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleShareListing(selectedListing)}
-                    className="flex items-center gap-1.5 rounded-xl border border-[#1B4332] bg-white px-3 py-1.5 text-xs font-bold text-[#1B4332] transition hover:bg-[#EEF5EB]"
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      className="h-4 w-4"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden
+                    <button
+                      type="button"
+                      onClick={() => handleShareListing(selectedListing)}
+                      className="flex items-center gap-1.5 rounded-xl border border-[#1B4332] bg-white px-3 py-1.5 text-xs font-bold text-[#1B4332] transition hover:bg-[#EEF5EB]"
                     >
-                      <circle cx="18" cy="5" r="3" />
-                      <circle cx="6" cy="12" r="3" />
-                      <circle cx="18" cy="19" r="3" />
-                      <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
-                    </svg>
-                    مشاركة الإعلان
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleFavorite(selectedListing.id)}
-                    aria-pressed={favoriteIds.includes(selectedListing.id)}
-                    className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-                      favoriteIds.includes(selectedListing.id)
-                        ? "border-[#C8453A] bg-[#FDF0EE] text-[#C8453A]"
-                        : "border-[#E4DEC9] bg-white text-[#47554E] hover:text-[#C8453A]"
-                    }`}
-                  >
-                    {favoriteIds.includes(selectedListing.id)
-                      ? "♥ في المفضلة"
-                      : "♡ حفظ في المفضلة"}
-                  </button>
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="h-4 w-4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden
+                      >
+                        <circle cx="18" cy="5" r="3" />
+                        <circle cx="6" cy="12" r="3" />
+                        <circle cx="18" cy="19" r="3" />
+                        <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
+                      </svg>
+                      مشاركة الإعلان
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleFavorite(selectedListing.id)}
+                      aria-pressed={favoriteIds.includes(selectedListing.id)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                        favoriteIds.includes(selectedListing.id)
+                          ? "border-[#C8453A] bg-[#FDF0EE] text-[#C8453A]"
+                          : "border-[#E4DEC9] bg-white text-[#47554E] hover:text-[#C8453A]"
+                      }`}
+                    >
+                      {favoriteIds.includes(selectedListing.id)
+                        ? "♥ في المفضلة"
+                        : "♡ حفظ في المفضلة"}
+                    </button>
                   </div>
                   <button
                     type="button"
