@@ -2308,9 +2308,12 @@ export default function HomePage() {
     setReportActionId(reportId);
 
     const { error } = await supabase.from("reports").delete().eq("id", reportId);
-    if (!error) {
+    if (error) {
+      console.error("Error deleting report:", error);
+      setDbStatus("تعذر حذف البلاغ: " + error.message);
+    } else {
       setReports((prev) => prev.filter((r) => r.id !== reportId));
-      setDbStatus("تم حذف البلاغ");
+      setDbStatus("تم حذف البلاغ بنجاح");
     }
     setReportActionId(null);
   };
