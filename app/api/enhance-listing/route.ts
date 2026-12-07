@@ -4,6 +4,9 @@ import { createClient } from "@supabase/supabase-js";
 // الحد الأقصى لاستخدام الذكاء الاصطناعي لكل معلن في اليوم
 const DAILY_LIMIT = 10;
 
+// سقف إجمالي لكل المستخدمين مع بعض خلال 24 ساعة (عدّله حسب ميزانيتك)
+const GLOBAL_DAILY_LIMIT = 500;
+
 // قص أي نص طويل عشان محدش يبعت حجم ضخم
 const clip = (value: unknown, max: number) => String(value ?? "").slice(0, max);
 
@@ -19,7 +22,8 @@ export async function POST(request: Request) {
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    if (!supabaseUrl || !supabaseAnonKey) {
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!supabaseUrl || !supabaseAnonKey || !serviceKey) {
       return NextResponse.json(
         { error: "إعدادات الاتصال بقاعدة البيانات غير مكتملة" },
         { status: 500 }
@@ -56,8 +60,53 @@ export async function POST(request: Request) {
 
     const userId = userData.user.id;
 
-    // 2) الحد اليومي لكل مستخدم
+    // 2) قراءة البيانات الأول (عشان طلب فاسد مايستهلكش من الحد)
+    let body: Record<string, unknown>;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "طلب غير صالح" }, { status: 400 });
+    }
+
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+    // 3) السقف الإجمالي لكل المستخدمين
+    const admin = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    const { count: globalCount, error: globalError } = await admin
+      .from("ai_usage")
+      .select("id", { count: "exact", head: true })
+      .gte("created_at", since);
+
+    if (globalError) {
+      console.error("ai_usage global count error:", globalError.message);
+      return NextResponse.json(
+        { error: "تعذر التحقق من الحد اليومي، حاول بعد شوية" },
+        { status: 500 }
+      );
+    }
+
+    if ((globalCount ?? 0) >= GLOBAL_DAILY_LIMIT) {
+      return NextResponse.json(
+        { error: "الخدمة مشغولة حالياً، جرّب تاني بكرة" },
+        { status: 429 }
+      );
+    }
+
+    // 4) نسجّل الاستخدام الأول وبعدين نعدّ (يمنع تخطي الحد بطلبات متزامنة)
+    const { error: insertError } = await supabase
+      .from("ai_usage")
+      .insert({ user_id: userId });
+
+    if (insertError) {
+      console.error("ai_usage insert error:", insertError.message);
+      return NextResponse.json(
+        { error: "تعذر تسجيل الاستخدام، حاول بعد شوية" },
+        { status: 500 }
+      );
+    }
 
     const { count, error: countError } = await supabase
       .from("ai_usage")
@@ -73,7 +122,8 @@ export async function POST(request: Request) {
       );
     }
 
-    if ((count ?? 0) >= DAILY_LIMIT) {
+    // العدّ هنا بيشمل الطلب الحالي، فالحد بيتخطى لما العدد يزيد عنه
+    if ((count ?? 0) > DAILY_LIMIT) {
       return NextResponse.json(
         {
           error: `وصلت للحد اليومي (${DAILY_LIMIT} مرات). جرّب تاني بكرة`,
@@ -82,21 +132,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { error: insertError } = await supabase
-      .from("ai_usage")
-      .insert({ user_id: userId });
-
-    if (insertError) {
-      console.error("ai_usage insert error:", insertError.message);
-      return NextResponse.json(
-        { error: "تعذر تسجيل الاستخدام، حاول بعد شوية" },
-        { status: 500 }
-      );
-    }
-
-    // 3) قراءة البيانات مع تحديد أقصى طول لكل حقل
-    const body = await request.json();
-
+    // 5) تجهيز البيانات مع تحديد أقصى طول لكل حقل
     const categoryLabel = clip(body.categoryLabel, 100);
     const governorate = clip(body.governorate, 100);
     const area = clip(body.area, 150);
@@ -132,7 +168,7 @@ export async function POST(request: Request) {
 أعد الرد بصيغة JSON فقط بهذا الشكل الدقيق:
 {"title": "العنوان المقترح هنا", "description": "الوصف الإعلاني المقترح هنا"}`;
 
-    // 4) استدعاء Gemini
+    // 6) استدعاء Gemini (مع مهلة 20 ثانية)
     const response = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
       {
@@ -148,6 +184,7 @@ export async function POST(request: Request) {
             responseMimeType: "application/json",
           },
         }),
+        signal: AbortSignal.timeout(20000),
       }
     );
 

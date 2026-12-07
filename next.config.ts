@@ -1,217 +1,43 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import type { NextConfig } from "next";
 
-// الحد الأقصى لاستخدام الذكاء الاصطناعي لكل معلن في اليوم
-const DAILY_LIMIT = 10;
-
-// سقف إجمالي لكل المستخدمين مع بعض خلال 24 ساعة (عدّله حسب ميزانيتك)
-const GLOBAL_DAILY_LIMIT = 500;
-
-// قص أي نص طويل عشان محدش يبعت حجم ضخم
-const clip = (value: unknown, max: number) => String(value ?? "").slice(0, max);
-
-export async function POST(request: Request) {
-  try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: "مفتاح الذكاء الاصطناعي غير مضبوط على السيرفر" },
-        { status: 500 }
-      );
-    }
-
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!supabaseUrl || !supabaseAnonKey || !serviceKey) {
-      return NextResponse.json(
-        { error: "إعدادات الاتصال بقاعدة البيانات غير مكتملة" },
-        { status: 500 }
-      );
-    }
-
-    // 1) لازم المستخدم يكون مسجّل دخول
-    const authHeader = request.headers.get("authorization") || "";
-    const token = authHeader.startsWith("Bearer ")
-      ? authHeader.slice(7).trim()
-      : "";
-
-    if (!token) {
-      return NextResponse.json(
-        { error: "سجّل دخولك الأول عشان تستخدم الذكاء الاصطناعي" },
-        { status: 401 }
-      );
-    }
-
-    const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-      global: { headers: { Authorization: `Bearer ${token}` } },
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-
-    const { data: userData, error: userError } =
-      await supabase.auth.getUser(token);
-
-    if (userError || !userData?.user) {
-      return NextResponse.json(
-        { error: "انتهت الجلسة، سجّل دخولك تاني" },
-        { status: 401 }
-      );
-    }
-
-    const userId = userData.user.id;
-
-    // 2) قراءة البيانات الأول (عشان طلب فاسد مايستهلكش من الحد)
-    let body: Record<string, unknown>;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "طلب غير صالح" }, { status: 400 });
-    }
-
-    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-
-    // 3) السقف الإجمالي لكل المستخدمين
-    const admin = createClient(supabaseUrl, serviceKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-
-    const { count: globalCount, error: globalError } = await admin
-      .from("ai_usage")
-      .select("id", { count: "exact", head: true })
-      .gte("created_at", since);
-
-    if (globalError) {
-      console.error("ai_usage global count error:", globalError.message);
-      return NextResponse.json(
-        { error: "تعذر التحقق من الحد اليومي، حاول بعد شوية" },
-        { status: 500 }
-      );
-    }
-
-    if ((globalCount ?? 0) >= GLOBAL_DAILY_LIMIT) {
-      return NextResponse.json(
-        { error: "الخدمة مشغولة حالياً، جرّب تاني بكرة" },
-        { status: 429 }
-      );
-    }
-
-    // 4) نسجّل الاستخدام الأول وبعدين نعدّ (يمنع تخطي الحد بطلبات متزامنة)
-    const { error: insertError } = await supabase
-      .from("ai_usage")
-      .insert({ user_id: userId });
-
-    if (insertError) {
-      console.error("ai_usage insert error:", insertError.message);
-      return NextResponse.json(
-        { error: "تعذر تسجيل الاستخدام، حاول بعد شوية" },
-        { status: 500 }
-      );
-    }
-
-    const { count, error: countError } = await supabase
-      .from("ai_usage")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", userId)
-      .gte("created_at", since);
-
-    if (countError) {
-      console.error("ai_usage count error:", countError.message);
-      return NextResponse.json(
-        { error: "تعذر التحقق من الحد اليومي، حاول بعد شوية" },
-        { status: 500 }
-      );
-    }
-
-    // العدّ هنا بيشمل الطلب الحالي، فالحد بيتخطى لما العدد يزيد عنه
-    if ((count ?? 0) > DAILY_LIMIT) {
-      return NextResponse.json(
-        {
-          error: `وصلت للحد اليومي (${DAILY_LIMIT} مرات). جرّب تاني بكرة`,
-        },
-        { status: 429 }
-      );
-    }
-
-    // 5) تجهيز البيانات مع تحديد أقصى طول لكل حقل
-    const categoryLabel = clip(body.categoryLabel, 100);
-    const governorate = clip(body.governorate, 100);
-    const area = clip(body.area, 150);
-    const provider = clip(body.provider, 150);
-    const specialty = clip(body.specialty, 150);
-    const experience = clip(body.experience, 100);
-    const price = clip(body.price, 50);
-    const unit = clip(body.unit, 50);
-    const title = clip(body.title, 200);
-    const notes = clip(body.notes, 1500);
-    const isPerson = Boolean(body.isPerson);
-    const modes: string[] = Array.isArray(body.modes)
-      ? body.modes.slice(0, 20).map((m: unknown) => clip(m, 60))
-      : [];
-
-    const prompt = `أنت خبير تسويق وكتابة إعلانات عقارية وخدمية في مصر لمنصة اسمها «إيجار».
-المعلن كتب بيانات أولية بالعامية أو باختصار، ومطلوب منك صياغة:
-1. عنوان إعلان احترافي وجذاب ومختصر (أقل من 70 حرف، بدون علامات تنصيص أو نجوم).
-2. وصف إعلاني مقنع ومنظم باللهجة المصرية الراقية المفهومة يوضح المميزات ويشجع العميل على التواصل عبر واتساب (من 3 إلى 4 أسطر واضحة بدون رموز Markdown مثل ** أو #).
-
-بيانات المعلن:
-- القسم: ${categoryLabel || "عام"}
-- نوع الإعلان: ${isPerson ? "مقدم خدمة / شخص" : "تأجير غرض / مكان"}
-- المحافظة والمنطقة: ${governorate || ""} - ${area || ""}
-- اسم المعلن: ${provider || "غير محدد"}
-- التخصص: ${specialty || "غير محدد"}
-- الخبرة: ${experience || "غير محدد"}
-- المميزات المختارة: ${modes.length > 0 ? modes.join("، ") : "لا يوجد"}
-- السعر: ${price ? `${price} ${unit || ""}` : "السعر عند التواصل"}
-- العنوان المبدئي: ${title || "لا يوجد"}
-- ملاحظات المعلن: ${notes || "لا يوجد"}
-
-أعد الرد بصيغة JSON فقط بهذا الشكل الدقيق:
-{"title": "العنوان المقترح هنا", "description": "الوصف الإعلاني المقترح هنا"}`;
-
-    // 6) استدعاء Gemini (مع مهلة 20 ثانية)
-    const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+const nextConfig: NextConfig = {
+  turbopack: {
+    rules: {
+      "*.css": {
+        loaders: ["@tailwindcss/turbopack"],
+      },
+    },
+  },
+  images: {
+    remotePatterns: [
+      // حط هنا الـ remotePatterns بتاعتك زي ما كانت
+    ],
+  },
+  async headers() {
+    return [
       {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.7,
-            responseMimeType: "application/json",
+        source: "/(.*)",
+        headers: [
+          {
+            key: "X-Frame-Options",
+            value: "DENY",
           },
-        }),
-        signal: AbortSignal.timeout(20000),
-      }
-    );
+          {
+            key: "X-Content-Type-Options",
+            value: "nosniff",
+          },
+          {
+            key: "Referrer-Policy",
+            value: "strict-origin-when-cross-origin",
+          },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=()",
+          },
+        ],
+      },
+    ];
+  },
+};
 
-    if (!response.ok) {
-      const errText = await response.text();
-      // التفاصيل في Vercel Logs بس، مش بتتبعت للمتصفح
-      console.error("Gemini error:", response.status, errText);
-      return NextResponse.json(
-        { error: "تعذر الاتصال بـ Gemini API" },
-        { status: 502 }
-      );
-    }
-
-    const data = await response.json();
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-
-    const parsed = JSON.parse(rawText);
-
-    return NextResponse.json({
-      title: String(parsed.title || "").trim(),
-      description: String(parsed.description || "").trim(),
-    });
-  } catch (err) {
-    console.error("enhance-listing error:", err);
-    return NextResponse.json(
-      { error: "حدث خطأ أثناء تحسين الإعلان بالذكاء الاصطناعي" },
-      { status: 500 }
-    );
-  }
-}
+export default nextConfig;
