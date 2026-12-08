@@ -2231,11 +2231,7 @@ export default function HomePage() {
       status: "open",
     };
 
-    const { data, error } = await supabase
-      .from("reports")
-      .insert(payload)
-      .select()
-      .single();
+    const { error } = await supabase.from("reports").insert(payload);
 
     setReportSubmitting(false);
 
@@ -2244,9 +2240,9 @@ export default function HomePage() {
       return;
     }
 
-    if (data) {
-      setReports((prev) => [data as ListingReport, ...prev]);
-    }
+    if (isAdmin) {
+  loadReports();
+}
 
     setReportSuccess("تم استلام بلاغك بنجاح وسيتم مراجعته من الإدارة.");
     setTimeout(() => {
