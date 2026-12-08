@@ -2231,12 +2231,25 @@ export default function HomePage() {
       status: "open",
     };
 
-    const { error } = await supabase.from("reports").insert(payload);
+    let errorMessage = "";
+    try {
+      const res = await fetch("/api/submit-report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const result = await res.json().catch(() => null);
+        errorMessage = result?.error || "حدث خطأ غير متوقع";
+      }
+    } catch {
+      errorMessage = "تعذر الاتصال بالسيرفر";
+    }
 
     setReportSubmitting(false);
 
-    if (error) {
-      setReportError("تعذر إرسال البلاغ حالياً: " + error.message);
+    if (errorMessage) {
+      setReportError("تعذر إرسال البلاغ حالياً: " + errorMessage);
       return;
     }
 
@@ -2474,14 +2487,28 @@ export default function HomePage() {
       reviewer: reviewName.trim() || "زائر",
     };
 
-    const { data, error } = await supabase
-      .from("reviews")
-      .insert(payload)
-      .select()
-      .single();
+    let errorMessage = "";
+    try {
+      const res = await fetch("/api/submit-review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const result = await res.json().catch(() => null);
+        errorMessage = result?.error || "حدث خطأ غير متوقع";
+      }
+    } catch {
+      errorMessage = "تعذر الاتصال بالسيرفر";
+    }
 
-    const saved: Review =
-      error || !data ? { id: Date.now(), ...payload } : (data as Review);
+    if (errorMessage) {
+      setReviewSubmitting(false);
+      setReviewMsg(errorMessage);
+      return;
+    }
+
+    const saved: Review = { id: Date.now(), ...payload };
     setReviews((prev) => [saved, ...prev]);
 
     try {
@@ -2496,11 +2523,7 @@ export default function HomePage() {
 
     setReviewSubmitting(false);
     setReviewTarget(null);
-    setDbStatus(
-      error
-        ? "تم التقييم محلياً — راجع جدول reviews في Supabase"
-        : "تم حفظ التقييم، شكراً لك"
-    );
+    setDbStatus("تم حفظ التقييم، شكراً لك");
   };
 
   const rentCount = listings.filter((i) => groupOf(i.category) === "rent").length;
