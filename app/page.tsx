@@ -26,7 +26,7 @@ const INSTALL_BANNER_KEY = "ejar_install_banner_seen";
 // رابط مشاركة الإعلان (بيفتح الإعلان مباشرة لما حد يدخل عليه)
 function getShareUrl(id: number): string {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  return `${origin}/?ad=${id}`;
+  return `${origin}/share?ad=${id}`;
 }
 
 // دخول برقم الموبايل: الرقم بيتحوّل في الخلفية لإيميل داخلي ويشتغل على نفس نظام Supabase
