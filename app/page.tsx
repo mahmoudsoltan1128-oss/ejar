@@ -387,6 +387,35 @@ function canonicalArea(raw: string, known: string[]): string {
   return known.find((k) => normalizeAreaKey(k) === key) ?? name;
 }
 
+// فلاتر المدرسين: المادة والمرحلة (بتدوّر في عنوان الإعلان ووصفه)
+const EDU_SUBJECTS: { key: string; label: string; words: string[] }[] = [
+  { key: "english", label: "إنجليزي", words: ["انجليز", "english"] },
+  { key: "math", label: "رياضيات", words: ["رياضيات", "math", "جبر", "هندسة", "تفاضل"] },
+  { key: "arabic", label: "عربي", words: ["عربي", "نحو", "arabic"] },
+  { key: "science", label: "علوم", words: ["علوم"] },
+  { key: "physics", label: "فيزياء", words: ["فيزياء", "physics"] },
+  { key: "chemistry", label: "كيمياء", words: ["كيمياء", "chemistry"] },
+  { key: "biology", label: "أحياء", words: ["أحياء", "biology"] },
+  { key: "french", label: "فرنساوي", words: ["فرنس", "french"] },
+  { key: "german", label: "ألماني", words: ["الماني", "المانية", "german"] },
+  { key: "social", label: "دراسات", words: ["دراسات", "تاريخ", "جغرافيا"] },
+  { key: "computer", label: "حاسب", words: ["حاسب", "كمبيوتر", "برمج", "computer"] },
+  { key: "quran", label: "قرآن", words: ["قرآن", "تجويد", "تحفيظ"] },
+];
+
+const EDU_STAGES: { key: string; label: string; words: string[] }[] = [
+  { key: "kg", label: "حضانة", words: ["حضان", "kg"] },
+  { key: "primary", label: "ابتدائي", words: ["ابتدا"] },
+  { key: "prep", label: "إعدادي", words: ["اعداد"] },
+  { key: "secondary", label: "ثانوي", words: ["ثانو"] },
+  { key: "university", label: "جامعي", words: ["جامعي"] },
+];
+
+// هل النص (بعد التوحيد) فيه أي كلمة من القايمة؟
+function matchesAnyWord(normalizedText: string, words: string[]): boolean {
+  return words.some((w) => normalizedText.includes(normalizeAreaKey(w)));
+}
+
 type CategoryGroup = "rent" | "service";
 
 const CATEGORIES: {
@@ -1139,6 +1168,8 @@ export default function HomePage() {
   const [governorate, setGovernorate] = useState("كل المحافظات");
   const [selectedArea, setSelectedArea] = useState("كل المناطق");
   const [selectedCategory, setSelectedCategory] = useState<CategoryKey>("all");
+  const [eduSubject, setEduSubject] = useState("all");
+  const [eduStage, setEduStage] = useState("all");
   const [mode, setMode] = useState<CategoryGroup>("rent");
   const [showAllCats, setShowAllCats] = useState(false);
   const [catFilter, setCatFilter] = useState("");
@@ -2542,6 +2573,8 @@ export default function HomePage() {
 
   const pickCategory = (k: CategoryKey) => {
     setSelectedCategory(k);
+    setEduSubject("all");
+    setEduStage("all");
     setShowAllCats(false);
     setCatFilter("");
   };
@@ -2606,6 +2639,31 @@ export default function HomePage() {
     return Array.from(seen.values());
   })();
 
+  const eduSubjectWords = EDU_SUBJECTS.find((s) => s.key === eduSubject)?.words;
+  const eduStageWords = EDU_STAGES.find((s) => s.key === eduStage)?.words;
+  const eduBase = listings.filter(
+    (i) =>
+      !i.isExpired &&
+      i.category === "education" &&
+      (governorate === "كل المحافظات" || i.governorate === governorate)
+  );
+  const eduSubjectCount = (words?: string[]) =>
+    eduBase.filter((i) => {
+      const t = normalizeAreaKey(`${i.title} ${i.highlight}`);
+      return (
+        (!words || matchesAnyWord(t, words)) &&
+        (!eduStageWords || matchesAnyWord(t, eduStageWords))
+      );
+    }).length;
+  const eduStageCount = (words?: string[]) =>
+    eduBase.filter((i) => {
+      const t = normalizeAreaKey(`${i.title} ${i.highlight}`);
+      return (
+        (!words || matchesAnyWord(t, words)) &&
+        (!eduSubjectWords || matchesAnyWord(t, eduSubjectWords))
+      );
+    }).length;
+
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
     governorate !== "كل المحافظات" ||
@@ -2619,6 +2677,8 @@ export default function HomePage() {
     setGovernorate("كل المحافظات");
     setSelectedArea("كل المناطق");
     setSelectedCategory("all");
+    setEduSubject("all");
+    setEduStage("all");
     setOnlyAvailable(false);
     setOnlyFavorites(false);
     setSortBy("newest");
@@ -2642,7 +2702,20 @@ export default function HomePage() {
       const matchesAvailable = !onlyAvailable || item.available;
       const matchesFavorite = !onlyFavorites || favoriteIds.includes(item.id);
 
+      const itemNorm =
+        item.category === "education"
+          ? normalizeAreaKey(`${item.title} ${item.highlight}`)
+          : "";
+      const matchesEduFilters =
+        selectedCategory !== "education" ||
+        ((!eduSubjectWords || matchesAnyWord(itemNorm, eduSubjectWords)) &&
+          (!eduStageWords || matchesAnyWord(itemNorm, eduStageWords)));
+
       const q = searchQuery.trim().toLowerCase();
+      // لو الزائر كتب مادة في البحث (مثلاً "مدرس إنجليزي") نعرض مدرسين المادة دي بس
+      const qSubject = q
+        ? EDU_SUBJECTS.find((s) => matchesAnyWord(normalizeAreaKey(q), s.words))
+        : undefined;
       const matchesQuery =
         !q ||
         item.title.toLowerCase().includes(q) ||
@@ -2652,8 +2725,12 @@ export default function HomePage() {
         item.highlight.toLowerCase().includes(q) ||
         (q.includes("سباك") && item.category === "trades") ||
         (q.includes("فني") && item.category === "trades") ||
-        (q.includes("مدرس") && item.category === "education") ||
-        (q.includes("دروس") && item.category === "education") ||
+        (q.includes("مدرس") &&
+          item.category === "education" &&
+          (!qSubject || matchesAnyWord(itemNorm, qSubject.words))) ||
+        (q.includes("دروس") &&
+          item.category === "education" &&
+          (!qSubject || matchesAnyWord(itemNorm, qSubject.words))) ||
         (q.includes("مصور") && item.category === "photography") ||
         (q.includes("تصوير") && item.category === "photography") ||
         (q.includes("فوتوغراف") && item.category === "photography") ||
@@ -2677,6 +2754,7 @@ export default function HomePage() {
         matchesArea &&
         matchesAvailable &&
         matchesFavorite &&
+        matchesEduFilters &&
         matchesQuery
       );
     })
@@ -3212,6 +3290,71 @@ export default function HomePage() {
                   </>
                 )}
               </div>
+
+              {selectedCategory === "education" && (
+                <div className="space-y-2 rounded-2xl border border-[#EAE4D7] bg-white px-3.5 py-3">
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] sm:flex-wrap">
+                    <span className="shrink-0 text-[11px] font-semibold text-[#68736D] sm:text-xs">
+                      المادة:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEduSubject("all")}
+                      className={chipCls(eduSubject === "all")}
+                    >
+                      كل المواد
+                    </button>
+                    {EDU_SUBJECTS.map((s) => {
+                      const count = eduSubjectCount(s.words);
+                      return (
+                        <button
+                          key={s.key}
+                          type="button"
+                          onClick={() => setEduSubject(s.key)}
+                          className={`${chipCls(eduSubject === s.key)} ${
+                            count === 0 && eduSubject !== s.key
+                              ? "opacity-50"
+                              : ""
+                          }`}
+                        >
+                          {s.label}
+                          <span className="mr-1 opacity-70">({count})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] sm:flex-wrap">
+                    <span className="shrink-0 text-[11px] font-semibold text-[#68736D] sm:text-xs">
+                      المرحلة:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEduStage("all")}
+                      className={chipCls(eduStage === "all")}
+                    >
+                      كل المراحل
+                    </button>
+                    {EDU_STAGES.map((s) => {
+                      const count = eduStageCount(s.words);
+                      return (
+                        <button
+                          key={s.key}
+                          type="button"
+                          onClick={() => setEduStage(s.key)}
+                          className={`${chipCls(eduStage === s.key)} ${
+                            count === 0 && eduStage !== s.key
+                              ? "opacity-50"
+                              : ""
+                          }`}
+                        >
+                          {s.label}
+                          <span className="mr-1 opacity-70">({count})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#EAE4D7] bg-white px-3.5 py-2.5">
                 <div className="flex items-center gap-2 text-xs font-extrabold text-[#1B4332]">
