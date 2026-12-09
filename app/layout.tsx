@@ -41,4 +41,25 @@ export const metadata: Metadata = {
     description:
       "أجر من شقة لعطلة، لقاعة لفرحك، لفني قريب منك. دوّر على اللي تحتاجه وتواصل مع المعلن مباشرة.",
   },
-  robots:
+  robots: {
+    index: true,
+    follow: true,
+  },
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html lang="ar" dir="rtl">
+      <body
+        className={`${cairo.className} bg-[#FBF9F6] text-[#18221D] antialiased`}
+      >
+        {children}
+        <Analytics />
+      </body>
+    </html>
+  );
+}
