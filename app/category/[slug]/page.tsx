@@ -60,8 +60,8 @@ export default async function CategoryPage({ params }: Props) {
   };
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-10 text-[#18221D]">
-      <script
+    <div className="min-h-screen bg-[#FBF9F6]">
+    <main className="mx-auto max-w-4xl px-4 py-10 text-[#18221D]">      <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb) }}
       />
@@ -111,6 +111,7 @@ export default async function CategoryPage({ params }: Props) {
           ))}
         </div>
       </section>
-    </main>
+        </main>
+    </div>
   );
 }
