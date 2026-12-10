@@ -160,8 +160,7 @@ export default async function CategoryPage({ params }: Props) {
                 return (
                   <Link
                     key={l.id}
-                    href={`/?ad=${l.id}`}
-                    className="overflow-hidden rounded-2xl border border-[#E6E0D6] bg-white hover:shadow-md"
+                    href={`/ad/${l.id}`}                    className="overflow-hidden rounded-2xl border border-[#E6E0D6] bg-white hover:shadow-md"
                   >
                     {img ? (
                       // eslint-disable-next-line @next/next/no-img-element
