@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "./lib/supabase";
-import Faq from "./Faq";import CategoryLinks from "./CategoryLinks";
+import Faq from "./Faq";
+import CategoryLinks from "./CategoryLinks";
 
 // البريد الإلكتروني الخاص بصلاحية الأدمن الكاملة من المتصفح
 const ADMIN_EMAIL = "mahmoudsoltan1128@gmail.com";
