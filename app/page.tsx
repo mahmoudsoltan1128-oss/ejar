@@ -5491,6 +5491,7 @@ export default function HomePage() {
           </div>
         </div>
       )}
+            <Faq />
 
       <footer className="border-t border-[#E6E0D6] bg-white px-4 py-5 text-xs text-[#5A6660] sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 sm:flex-row">
