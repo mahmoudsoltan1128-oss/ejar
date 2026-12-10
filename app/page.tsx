@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "./lib/supabase";
-import Faq from "./Faq";
+import Faq from "./Faq";import CategoryLinks from "./CategoryLinks";
 
 // البريد الإلكتروني الخاص بصلاحية الأدمن الكاملة من المتصفح
 const ADMIN_EMAIL = "mahmoudsoltan1128@gmail.com";
@@ -5491,7 +5491,9 @@ export default function HomePage() {
           </div>
         </div>
       )}
-            <Faq />
+                  <CategoryLinks />
+
+      <Faq />
 
       <footer className="border-t border-[#E6E0D6] bg-white px-4 py-5 text-xs text-[#5A6660] sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 sm:flex-row">
