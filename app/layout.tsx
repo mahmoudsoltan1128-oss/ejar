@@ -8,6 +8,30 @@ const cairo = Cairo({
   weight: ["400", "500", "600", "700", "800"],
 });
 
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://www.ejar-eg.com/#website",
+      name: "إيجار",
+      alternateName: "Ejar",
+      url: "https://www.ejar-eg.com",
+      inLanguage: "ar",
+      description:
+        "منصة مصرية لإيجار الشقق والقاعات والسيارات وطلب الخدمات المنزلية، وتواصل مباشر مع المعلن.",
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://www.ejar-eg.com/#organization",
+      name: "إيجار",
+      url: "https://www.ejar-eg.com",
+      logo: "https://www.ejar-eg.com/icon-512.png",
+      areaServed: { "@type": "Country", name: "مصر" },
+    },
+  ],
+};
+
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.ejar-eg.com"),
   title: "إيجار | كل اللي تحتاجه للإيجار والخدمات",
@@ -57,6 +81,10 @@ export default function RootLayout({
       <body
         className={`${cairo.className} bg-[#FBF9F6] text-[#18221D] antialiased`}
       >
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
         {children}
         <Analytics />
       </body>
