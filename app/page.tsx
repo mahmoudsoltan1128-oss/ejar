@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "./lib/supabase";
+import Faq from "./Faq";
 
 // البريد الإلكتروني الخاص بصلاحية الأدمن الكاملة من المتصفح
 const ADMIN_EMAIL = "mahmoudsoltan1128@gmail.com";
