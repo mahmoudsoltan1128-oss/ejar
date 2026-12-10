@@ -13,6 +13,16 @@ const nextConfig: NextConfig = {
       // حط هنا الـ remotePatterns بتاعتك زي ما كانت
     ],
   },
+  async redirects() {
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "ejar-tau.vercel.app" }],
+        destination: "https://www.ejar-eg.com/:path*",
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [
       {
