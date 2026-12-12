@@ -5,6 +5,7 @@ import Link from "next/link";
 import { supabase } from "./lib/supabase";
 import Faq from "./Faq";
 import CategoryLinks from "./CategoryLinks";
+import ContactUs from "./ContactUs";
 
 // البريد الإلكتروني الخاص بصلاحية الأدمن الكاملة من المتصفح
 const ADMIN_EMAIL = "mahmoudsoltan1128@gmail.com";
@@ -5496,6 +5497,7 @@ export default function HomePage() {
 
       <Faq />
 
+      <ContactUs />
       <footer className="border-t border-[#E6E0D6] bg-white px-4 py-5 text-xs text-[#5A6660] sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 sm:flex-row">
           <p className="font-semibold text-[#384740]">
