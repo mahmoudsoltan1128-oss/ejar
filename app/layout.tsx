@@ -27,7 +27,19 @@ const jsonLd = {
       name: "إيجار",
       url: "https://www.ejar-eg.com",
       logo: "https://www.ejar-eg.com/icon-512.png",
-      areaServed: { "@type": "Country", name: "مصر" },
+            areaServed: { "@type": "Country", name: "مصر" },
+      sameAs: [
+        "https://www.facebook.com/profile.php?id=61597319258034",
+        "https://www.instagram.com/ejarsultan3/",
+        "https://x.com/ejar28eg",
+      ],
+      contactPoint: {
+        "@type": "ContactPoint",
+        telephone: "+201554446945",
+        contactType: "customer support",
+        availableLanguage: ["Arabic"],
+        areaServed: "EG",
+      },
     },
   ],
 };
