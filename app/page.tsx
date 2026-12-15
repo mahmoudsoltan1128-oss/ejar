@@ -1667,9 +1667,10 @@ export default function HomePage() {
       return prev.filter((_, idx) => idx !== i);
     });
 
-  async function uploadListingImage(
-    file: File
+    async function uploadListingImage(
+    originalFile: File
   ): Promise<{ url?: string; error?: string }> {
+    const file = await compressImage(originalFile);
     const fileExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
     const fileName = `${Date.now()}-${Math.random()
       .toString(36)
