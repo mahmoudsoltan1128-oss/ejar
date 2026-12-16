@@ -911,8 +911,193 @@ const CATEGORY_HINTS: Partial<Record<RealCategory, string>> = {
 const matchesCategoryHints = (cat: RealCategory, q: string) => {
   if (q.length < 2) return false;
   const words = (CATEGORY_HINTS[cat] || "").split(/\s+/).filter(Boolean);
-  return words.some((w) => q.includes(w) || (q.length >= 3 && w.includes(q)));
+  return words.some((w) => {
+    const nw = normalizeSearch(w);
+    return q.includes(nw) || (q.length >= 3 && nw.includes(q));
+  });
 };
+
+// ===================== البحث الذكي =====================
+// توحيد الكتابة: ى=ي، ة=ه، أ/إ/آ=ا، ئ=ي، ؤ=و، وشيل التشكيل والرموز
+function normalizeSearch(raw: string): string {
+  return normalizeAreaKey(
+    raw
+      .replace(/ک/g, "ك")
+      .replace(/ی/g, "ي")
+      .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+  )
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .replace(/[^\u0600-\u06FFa-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// شيل "ال" التعريف وجمع المذكر/المؤنث السالم من الكلمة
+function stemWord(w: string): string {
+  let s = w;
+  if (s.length > 4 && s.startsWith("ال")) s = s.slice(2);
+  if (s.length > 5 && (s.endsWith("ين") || s.endsWith("ون"))) s = s.slice(0, -2);
+  else if (s.length > 5 && s.endsWith("ات")) s = s.slice(0, -2);
+  return s;
+}
+
+// الفرق بين كلمتين (عدد الحروف المختلفة)
+function editDistance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      if (cur[j] < rowMin) rowMin = cur[j];
+    }
+    if (rowMin > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+// تقارب كلمتين (أخطاء إملائية بسيطة): "محمد" ~ "محمود"، "سباك" ~ "سبّاك"
+function fuzzyEq(a: string, b: string): boolean {
+  if (a === b) return true;
+  const len = Math.min(a.length, b.length);
+  if (len < 4) return false;
+  if (len === 4 && a[0] !== b[0]) return false;
+  const max = len >= 8 ? 2 : 1;
+  return editDistance(a, b, max) <= max;
+}
+
+// مرادفات: لو الزائر كتب أي كلمة من المجموعة، بندوّر بكل كلماتها
+const SEARCH_SYNONYM_GROUPS: string[][] = [
+  ["كهربائي", "كهربجي", "كهرباء", "فني كهرباء", "تمديدات", "electrician"],
+  ["سباك", "سباكة", "مواسير", "صرف", "plumber"],
+  ["نجار", "نجارة", "carpenter"],
+  ["نقاش", "نقاشة", "دهان", "دهانات", "بويه", "طلاء"],
+  ["مبيض", "محارة", "مبيضي محارة"],
+  ["تكييف", "تكيف", "مكيف", "مكيفات", "ac"],
+  ["ميكانيكي", "ميكانيكا", "mechanic"],
+  ["سمكري", "سمكرة", "دوكو"],
+  ["لحام", "حداد", "حدادة", "welder"],
+  ["مدرس", "معلم", "استاذ", "دروس", "درس خصوصي", "تدريس", "teacher", "tutor"],
+  ["طبيب", "دكتور", "دكتورة", "doctor"],
+  ["ممرض", "ممرضة", "تمريض", "nurse"],
+  ["محامي", "محام", "محامية", "قانوني", "مستشار قانوني", "قضايا", "lawyer"],
+  ["مصور", "مصورة", "تصوير", "فوتوغراف", "فوتوجرافر", "photographer"],
+  ["شقة", "عقار", "عقارات", "وحدة سكنية", "سكن", "apartment"],
+  ["سيارة", "عربية", "ملاكي", "car"],
+  ["فستان", "فساتين", "فستان فرح", "فستان زفاف"],
+  ["بدلة", "بدل", "سموكن"],
+  ["قاعة", "صالة", "قاعات", "صالات", "hall"],
+  ["كوافير", "كوافيرة", "ميك اب", "ميكب", "مكياج", "تجميل", "بيوتي", "makeup"],
+  ["حلاق", "حلاقة", "حلاقين", "barber"],
+  ["تنظيف", "نظافة", "مكافحة حشرات", "cleaning"],
+  ["نقل", "نقل عفش", "نقل اثاث", "توصيل", "شحن", "عفش"],
+  ["خياط", "خياطة", "تفصيل", "ترزي"],
+  ["دي جي", "dj", "حفلات"],
+  ["مدرب", "كوتش", "لياقة", "جيم", "trainer", "coach"],
+  ["مبرمج", "برمجة", "developer"],
+  ["مصمم", "تصميم", "جرافيك", "designer"],
+  ["لابتوب", "laptop", "كمبيوتر", "حاسوب"],
+  ["كاميرا", "كاميرات", "camera"],
+  ["ثلاجة", "تلاجة", "فريزر", "ديب فريزر"],
+  ["غسالة", "غسالات"],
+];
+
+const SEARCH_SYNONYMS: string[][] = SEARCH_SYNONYM_GROUPS.map((g) =>
+  g.map(normalizeSearch)
+);
+
+// كلمات مالهاش لازمة في البحث ("عايز سباك في أسيوط")
+const SEARCH_STOPWORDS = new Set(
+  [
+    "في", "من", "عن", "الي", "او", "محتاج", "عايز", "عاوز", "عايزه",
+    "عاوزه", "عايزين", "ابحث", "بدور", "ممكن", "لو", "سمحت", "ليا", "اريد", "ابي",
+  ].map(normalizeSearch)
+);
+
+// كلمات عامة بتدل على قسم الفنيين لو اتكتبت لوحدها
+const SEARCH_GENERIC_TRADE = new Set(
+  ["فني", "فنيين", "صنايعي", "حرفي", "فنيون"].map(normalizeSearch)
+);
+
+function searchTokens(q: string): { tokens: string[]; genericTrade: boolean } {
+  const all = normalizeSearch(q).split(" ").filter(Boolean);
+  let tokens = all.filter((t) => !SEARCH_STOPWORDS.has(t));
+  if (tokens.length === 0) tokens = all;
+  const nonGeneric = tokens.filter((t) => !SEARCH_GENERIC_TRADE.has(t));
+  const genericTrade = nonGeneric.length === 0 && tokens.length > 0;
+  return { tokens: genericTrade ? tokens : nonGeneric, genericTrade };
+}
+
+function synonymVariants(token: string): string[] {
+  const stem = stemWord(token);
+  const out = new Set<string>();
+  for (const group of SEARCH_SYNONYMS) {
+    const hit = group.some((e) => {
+      if (e === token || e === stem || stemWord(e) === stem) return true;
+      return stem.length >= 5 && !e.includes(" ") && fuzzyEq(stem, stemWord(e));
+    });
+    if (hit) group.forEach((e) => out.add(e));
+  }
+  return Array.from(out);
+}
+
+type SearchableListing = {
+  title: string;
+  provider: string;
+  categoryLabel: string;
+  highlight: string;
+  area: string;
+  governorate: string;
+};
+
+// درجة تطابق الإعلان مع البحث (0 = مش مطابق). كل كلمة لازم تتلاقي.
+function smartSearchScore(
+  item: SearchableListing,
+  parsed: { tokens: string[] }
+): number {
+  if (parsed.tokens.length === 0) return 0;
+  const fields = [
+    { text: normalizeSearch(item.title), w: 3 },
+    { text: normalizeSearch(item.provider), w: 3 },
+    { text: normalizeSearch(item.categoryLabel), w: 2 },
+    { text: normalizeSearch(item.highlight), w: 1.5 },
+    { text: normalizeSearch(item.area), w: 1 },
+    { text: normalizeSearch(item.governorate), w: 1 },
+  ].map((f) => ({ ...f, words: f.text.split(" ").filter(Boolean) }));
+
+  let total = 0;
+  for (const token of parsed.tokens) {
+    const stem = stemWord(token);
+    const variants = synonymVariants(token);
+    let best = 0;
+    for (const f of fields) {
+      if (!f.text) continue;
+      let s = 0;
+      if (f.text.includes(token) || (stem.length >= 3 && f.text.includes(stem))) {
+        s = f.w * 2;
+      } else if (
+        variants.some((v) =>
+          v.length <= 3 ? f.words.includes(v) : f.text.includes(v)
+        )
+      ) {
+        s = f.w * 1.5;
+      } else if (
+        token.length >= 4 &&
+        f.words.some((w) => fuzzyEq(stem, stemWord(w)))
+      ) {
+        s = f.w;
+      }
+      if (s > best) best = s;
+    }
+    if (best === 0) return 0;
+    total += best;
+  }
+  return total;
+}
 
 const EXPERIENCE_OPTIONS = [
   "",
@@ -2720,6 +2905,8 @@ export default function HomePage() {
     setSortBy("newest");
   };
 
+  const parsedSearch = searchTokens(searchQuery);
+
   const filteredListings = listings
     .filter((item) => {
       // الإعلانات المنتهية مبتظهرش للزوار (صاحبها بيشوفها في لوحته ويجددها)
@@ -2747,41 +2934,37 @@ export default function HomePage() {
         ((!eduSubjectWords || matchesAnyWord(itemNorm, eduSubjectWords)) &&
           (!eduStageWords || matchesAnyWord(itemNorm, eduStageWords)));
 
-      const q = searchQuery.trim().toLowerCase();
+      const q = normalizeSearch(searchQuery);
+      const has = (w: string) => q.includes(normalizeSearch(w));
       // لو الزائر كتب مادة في البحث (مثلاً "مدرس إنجليزي") نعرض مدرسين المادة دي بس
       const qSubject = q
-        ? EDU_SUBJECTS.find((s) => matchesAnyWord(normalizeAreaKey(q), s.words))
+        ? EDU_SUBJECTS.find((s) => matchesAnyWord(q, s.words))
         : undefined;
       const matchesQuery =
         !q ||
-        item.title.toLowerCase().includes(q) ||
-        item.area.toLowerCase().includes(q) ||
-        item.governorate.toLowerCase().includes(q) ||
-        item.categoryLabel.toLowerCase().includes(q) ||
-        item.highlight.toLowerCase().includes(q) ||
-        (q.includes("سباك") && item.category === "trades") ||
-        (q.includes("فني") && item.category === "trades") ||
-        (q.includes("مدرس") &&
+        smartSearchScore(item, parsedSearch) > 0 ||
+        (parsedSearch.genericTrade && item.category === "trades") ||
+        (has("مدرس") &&
           item.category === "education" &&
           (!qSubject || matchesAnyWord(itemNorm, qSubject.words))) ||
-        (q.includes("دروس") &&
+        (has("دروس") &&
           item.category === "education" &&
           (!qSubject || matchesAnyWord(itemNorm, qSubject.words))) ||
-        (q.includes("مصور") && item.category === "photography") ||
-        (q.includes("تصوير") && item.category === "photography") ||
-        (q.includes("فوتوغراف") && item.category === "photography") ||
-        (q.includes("محامي") && item.category === "legal") ||
-        (q.includes("محام") && item.category === "legal") ||
-        (q.includes("قانون") && item.category === "legal") ||
-        (q.includes("قضية") && item.category === "legal") ||
-        (q.includes("ممرض") && item.category === "medical") ||
-        (q.includes("تمريض") && item.category === "medical") ||
-        (q.includes("دكتور") && item.category === "medical") ||
-        (q.includes("طبيب") && item.category === "medical") ||
-        (q.includes("علاج طبيعي") && item.category === "medical") ||
-        (q.includes("تحاليل") && item.category === "medical") ||
-        (q.includes("قاعة") && item.category === "events") ||
-        (q.includes("شقة") && item.category === "realestate") ||
+        (has("مصور") && item.category === "photography") ||
+        (has("تصوير") && item.category === "photography") ||
+        (has("فوتوغراف") && item.category === "photography") ||
+        (has("محامي") && item.category === "legal") ||
+        (has("محام") && item.category === "legal") ||
+        (has("قانون") && item.category === "legal") ||
+        (has("قضية") && item.category === "legal") ||
+        (has("ممرض") && item.category === "medical") ||
+        (has("تمريض") && item.category === "medical") ||
+        (has("دكتور") && item.category === "medical") ||
+        (has("طبيب") && item.category === "medical") ||
+        (has("علاج طبيعي") && item.category === "medical") ||
+        (has("تحاليل") && item.category === "medical") ||
+        (has("قاعة") && item.category === "events") ||
+        (has("شقة") && item.category === "realestate") ||
         matchesCategoryHints(item.category, q);
 
       return (
@@ -2813,6 +2996,12 @@ export default function HomePage() {
       }
       if (sortBy === "rating") {
         return statsFor(b.id).avg - statsFor(a.id).avg;
+      }
+      // بحث نصي: الأقرب للكلمة المكتوبة يطلع الأول (والباقي بترتيبه الأصلي)
+      if (parsedSearch.tokens.length > 0) {
+        return (
+          smartSearchScore(b, parsedSearch) - smartSearchScore(a, parsedSearch)
+        );
       }
       return 0;
     });
