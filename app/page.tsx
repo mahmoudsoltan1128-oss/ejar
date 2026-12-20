@@ -107,7 +107,7 @@ type CategoryKey =
   | "services";
 
 type RealCategory = Exclude<CategoryKey, "all">;
-type SortOption = "newest" | "price_asc" | "price_desc" | "rating";
+type SortOption = "random" | "newest" | "price_asc" | "price_desc" | "rating";
 
 const REPORT_REASONS = [
   "رقم خاطئ",
@@ -1396,7 +1396,12 @@ export default function HomePage() {
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
   const [onlyFavorites, setOnlyFavorites] = useState(false);
-  const [sortBy, setSortBy] = useState<SortOption>("newest");
+  const [sortBy, setSortBy] = useState<SortOption>("random");
+  // رقم عشوائي جديد مع كل تحميل للصفحة (ريفرش) علشان ترتيب الإعلانات يتبدّل
+  const [shuffleSeed, setShuffleSeed] = useState(0);
+  useEffect(() => {
+    setShuffleSeed(Math.random());
+  }, []);
 
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
 
@@ -2902,10 +2907,15 @@ export default function HomePage() {
     setEduStage("all");
     setOnlyAvailable(false);
     setOnlyFavorites(false);
-    setSortBy("newest");
+    setSortBy("random");
   };
 
   const parsedSearch = searchTokens(searchQuery);
+
+  const shuffleKey = (id: number, seed: number) => {
+    const x = Math.sin(id * 12.9898 + seed * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+  };
 
   const filteredListings = listings
     .filter((item) => {
@@ -2997,11 +3007,15 @@ export default function HomePage() {
       if (sortBy === "rating") {
         return statsFor(b.id).avg - statsFor(a.id).avg;
       }
-      // بحث نصي: الأقرب للكلمة المكتوبة يطلع الأول (والباقي بترتيبه الأصلي)
+      // بحث نصي: الأقرب للكلمة المكتوبة يطلع الأول
       if (parsedSearch.tokens.length > 0) {
-        return (
-          smartSearchScore(b, parsedSearch) - smartSearchScore(a, parsedSearch)
-        );
+        const diff =
+          smartSearchScore(b, parsedSearch) - smartSearchScore(a, parsedSearch);
+        if (diff !== 0) return diff;
+      }
+      // ترتيب متنوع: بيتبدّل مع كل ريفرش، وثابت طول ما الزائر على نفس الصفحة
+      if (sortBy === "random") {
+        return shuffleKey(a.id, shuffleSeed) - shuffleKey(b.id, shuffleSeed);
       }
       return 0;
     });
@@ -3623,6 +3637,7 @@ export default function HomePage() {
                     aria-label="ترتيب النتائج"
                     className="rounded-xl border border-[#E4DEC9] bg-[#FBF9F6] px-2.5 py-1.5 text-xs font-bold text-[#23332B] focus:border-[#1B4332] focus:outline-none"
                   >
+                    <option value="random">ترتيب متنوع</option>
                     <option value="newest">الأحدث</option>
                     <option value="price_asc">الأقل سعراً</option>
                     <option value="price_desc">الأعلى سعراً</option>
