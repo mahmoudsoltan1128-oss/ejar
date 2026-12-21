@@ -2698,9 +2698,25 @@ export default function HomePage() {
       )
     );
 
+    logContactClick(id, "whatsapp");
+
     await supabase.rpc("increment_whatsapp_clicks", {
       listing_id_input: id,
     });
+  };
+
+  // تسجيل نقرة تواصل (واتساب/اتصال) في جدول contact_clicks.
+  // لو فشل التسجيل مابنوقفش الزائر ولا بنظهرله خطأ.
+  const logContactClick = (id: number, channel: "whatsapp" | "call") => {
+    void (async () => {
+      try {
+        await supabase
+          .from("contact_clicks")
+          .insert({ listing_id: id, channel });
+      } catch {
+        // تجاهل
+      }
+    })();
   };
 
   const statsFor = (id: number) => {
@@ -3865,6 +3881,7 @@ export default function HomePage() {
                               </a>
                               <a
                                 href={`tel:+${waPhone}`}
+                                onClick={() => logContactClick(item.id, "call")}
                                 className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-3 py-2.5 text-xs font-bold text-[#18221D] transition hover:bg-[#F0ECE4]"
                               >
                                 اتصال
@@ -5032,6 +5049,7 @@ export default function HomePage() {
                     </a>
                     <a
                       href={`tel:+${normalizePhone(selectedListing.phone)}`}
+                      onClick={() => logContactClick(selectedListing.id, "call")}
                       className="rounded-xl border border-[#D8D1C5] bg-[#FBF9F6] px-3.5 py-2.5 text-xs font-bold text-[#18221D] transition hover:bg-[#F0ECE4] sm:px-4 sm:text-sm"
                     >
                       اتصال
