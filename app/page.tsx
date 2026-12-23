@@ -135,6 +135,7 @@ interface Listing {
   imageUrls: string[];
   views: number;
   whatsappClicks: number;
+  dealType: DealType;
   userId?: string;
   isMine?: boolean;
   // مدة صلاحية الإعلان: daysLeft = null يعني مفيش تاريخ انتهاء محفوظ
@@ -420,6 +421,25 @@ function matchesAnyWord(normalizedText: string, words: string[]): boolean {
 }
 
 type CategoryGroup = "rent" | "service";
+
+// نوع العملية: إيجار أو بيع (الخدمات ليها نوع تاني بيتحدد من القسم نفسه)
+type DealType = "rent" | "sale";
+
+// الأقسام اللي بنسمح فيها بالبيع جنب الإيجار
+const SALE_CATEGORIES: RealCategory[] = [
+  "realestate",
+  "vehicles",
+  "appliances",
+  "fashion",
+  "construction",
+  "production",
+  "kids",
+  "animals",
+  "marine",
+  "medequip",
+  "sports",
+];
+const canSellCategory = (cat: RealCategory) => SALE_CATEGORIES.includes(cat);
 
 const CATEGORIES: {
   key: CategoryKey;
@@ -1169,6 +1189,7 @@ function mapDbRowToListing(
     imageUrls,
     views: Number(row.views ?? 1),
     whatsappClicks: Number(row.whatsapp_clicks ?? 0),
+    dealType: row.deal_type === "sale" ? "sale" : "rent",
     userId: rowUserId,
     isMine: Boolean(currentUserId && rowUserId && rowUserId === currentUserId),
     expiresAt: expiresRaw || undefined,
@@ -1424,6 +1445,7 @@ export default function HomePage() {
   const [editingListing, setEditingListing] = useState<Listing | null>(null);
   const [newTitle, setNewTitle] = useState("");
   const [newCategory, setNewCategory] = useState<RealCategory>("realestate");
+  const [newDealType, setNewDealType] = useState<DealType>("rent");
   const [newGov, setNewGov] = useState("أسيوط");
   const [newArea, setNewArea] = useState("");
   const [newPrice, setNewPrice] = useState("");
@@ -1554,6 +1576,7 @@ export default function HomePage() {
     setEditingListing(null);
     setNewTitle("");
     setNewCategory("realestate");
+    setNewDealType("rent");
     setNewGov(prefillFromProfile && profileGov ? profileGov : "أسيوط");
     setNewArea(prefillFromProfile ? profileArea : "");
     setNewPrice("");
@@ -1605,6 +1628,7 @@ export default function HomePage() {
     if (!canManageItem(item)) return;
     setEditingListing(item);
     setNewCategory(item.category);
+    setNewDealType(item.dealType);
     setNewGov(item.governorate);
     setNewArea(item.area);
     setNewPrice(item.price === "حسب الاتفاق" ? "" : item.price);
@@ -1799,6 +1823,7 @@ export default function HomePage() {
 
   const handleCategoryChange = (cat: RealCategory) => {
     setNewCategory(cat);
+    if (!canSellCategory(cat)) setNewDealType("rent");
     setNewUnit(CATEGORY_FORM[cat].units[0]);
     setNewModes([]);
     setNewSpecialty("");
@@ -2239,7 +2264,13 @@ export default function HomePage() {
     const finalArea =
       canonicalArea(newArea, suggestedFormAreas) || "وسط البلد";
     const finalPrice = newPrice.trim() || "حسب الاتفاق";
-    const finalUnit = newPrice.trim() ? newUnit : "";
+    const finalDealType: DealType =
+      canSellCategory(newCategory) && newDealType === "sale" ? "sale" : "rent";
+    const finalUnit = newPrice.trim()
+      ? finalDealType === "sale"
+        ? "جنيه"
+        : newUnit
+      : "";
     const finalPhone = cleanDigits;
     const finalProvider =
       newProvider.trim() || profileName.trim() || "حسابك على إيجار";
@@ -2266,6 +2297,7 @@ export default function HomePage() {
         highlight: finalHighlight,
         image_url: finalImageUrl,
         image_urls: finalImageUrls,
+        deal_type: finalDealType,
       };
 
       let updateQuery = supabase
@@ -2315,6 +2347,7 @@ export default function HomePage() {
         image_urls: finalImageUrls,
         views: 1,
         whatsapp_clicks: 0,
+        deal_type: finalDealType,
         user_id: userId,
       };
 
@@ -3750,6 +3783,7 @@ export default function HomePage() {
                           <div className="mb-2.5 flex items-center justify-between gap-2">
                             <span className="rounded-lg bg-[#EEF5EB] px-2.5 py-1 text-xs font-bold text-[#1B4332]">
                               {item.categoryLabel}
+                              {item.dealType === "sale" ? " • للبيع" : ""}
                             </span>
                             <div className="flex items-center gap-2">
                               <span
@@ -4883,6 +4917,7 @@ export default function HomePage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-lg bg-[#EEF5EB] px-3 py-1 text-xs font-bold text-[#1B4332]">
                       {selectedListing.categoryLabel}
+                      {selectedListing.dealType === "sale" ? " • للبيع" : ""}
                     </span>
                     <span
                       className={`rounded-full px-3 py-1 text-xs font-bold ${
@@ -5319,6 +5354,35 @@ export default function HomePage() {
                 </>
               )}
 
+              {canSellCategory(newCategory) && (
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#384740]">
+                    نوع الإعلان
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        { key: "rent", label: "للإيجار" },
+                        { key: "sale", label: "للبيع" },
+                      ] as { key: DealType; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setNewDealType(opt.key)}
+                        className={`rounded-xl border px-3 py-2.5 text-sm font-bold transition ${
+                          newDealType === opt.key
+                            ? "border-[#1B4332] bg-[#1B4332] text-white"
+                            : "border-[#DFD9CE] bg-[#FBF9F6] text-[#384740] hover:bg-[#F0ECE4]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-[#384740]">
@@ -5359,7 +5423,11 @@ export default function HomePage() {
                 </div>
               </div>
 
-              {newPrice.trim() ? (
+              {newPrice.trim() && canSellCategory(newCategory) && newDealType === "sale" ? (
+                <p className="rounded-xl bg-[#FBF9F6] p-2.5 text-xs text-[#5A6660]">
+                  السعر هيظهر كسعر بيع نهائي بالجنيه.
+                </p>
+              ) : newPrice.trim() ? (
                 <div>
                   <label className="mb-1 block text-xs font-bold text-[#384740]">
                     وحدة السعر
