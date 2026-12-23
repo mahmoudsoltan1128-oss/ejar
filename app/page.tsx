@@ -441,6 +441,9 @@ const SALE_CATEGORIES: RealCategory[] = [
 ];
 const canSellCategory = (cat: RealCategory) => SALE_CATEGORIES.includes(cat);
 
+// تابات الصفحة الرئيسية: تأجير | بيع | خدمات
+type ListingMode = "rent" | "sale" | "service";
+
 const CATEGORIES: {
   key: CategoryKey;
   label: string;
@@ -497,6 +500,13 @@ const RENT_QUICK: RealCategory[] = [
 
 const groupOf = (k: RealCategory): CategoryGroup =>
   CATEGORIES.find((c) => c.key === k)?.group ?? "rent";
+
+const modeOf = (item: { category: RealCategory; dealType: DealType }): ListingMode =>
+  groupOf(item.category) === "service"
+    ? "service"
+    : item.dealType === "sale"
+    ? "sale"
+    : "rent";
 
 interface CategoryFormConfig {
   kind: "person" | "item";
@@ -1411,7 +1421,7 @@ export default function HomePage() {
   const [selectedCategory, setSelectedCategory] = useState<CategoryKey>("all");
   const [eduSubject, setEduSubject] = useState("all");
   const [eduStage, setEduStage] = useState("all");
-  const [mode, setMode] = useState<CategoryGroup>("rent");
+  const [mode, setMode] = useState<ListingMode>("rent");
   const [showAllCats, setShowAllCats] = useState(false);
   const [catFilter, setCatFilter] = useState("");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
@@ -2377,6 +2387,8 @@ export default function HomePage() {
       setDbStatus("تم حفظ الإعلان في Supabase بنجاح");
     }
 
+    setMode(groupOf(newCategory) === "service" ? "service" : finalDealType);
+    setSelectedCategory("all");
     resetListingForm(false);
     setSubmitting(false);
     setShowAddModal(false);
@@ -2832,10 +2844,9 @@ export default function HomePage() {
     setDbStatus("تم حفظ التقييم، شكراً لك");
   };
 
-  const rentCount = listings.filter((i) => groupOf(i.category) === "rent").length;
-  const serviceCount = listings.filter(
-    (i) => groupOf(i.category) === "service"
-  ).length;
+  const rentCount = listings.filter((i) => modeOf(i) === "rent").length;
+  const saleCount = listings.filter((i) => modeOf(i) === "sale").length;
+  const serviceCount = listings.filter((i) => modeOf(i) === "service").length;
   const countByCat = (k: RealCategory) =>
     listings.filter((i) => i.category === k).length;
 
@@ -2856,16 +2867,22 @@ export default function HomePage() {
 
   const rentCats = CATEGORIES.filter((c) => c.group === "rent");
   const serviceCats = CATEGORIES.filter((c) => c.group === "service");
-  const quickCats = rentCats.filter((c) =>
-    RENT_QUICK.includes(c.key as RealCategory)
+  // في تاب البيع بنعرض الأقسام اللي بتقبل البيع بس
+  const saleCats = rentCats.filter((c) =>
+    canSellCategory(c.key as RealCategory)
   );
+  const quickCats =
+    mode === "sale"
+      ? saleCats
+      : rentCats.filter((c) => RENT_QUICK.includes(c.key as RealCategory));
   const pickedExtra =
+    mode !== "sale" &&
     selectedCategory !== "all" &&
     groupOf(selectedCategory as RealCategory) === "rent" &&
     !RENT_QUICK.includes(selectedCategory as RealCategory)
       ? rentCats.find((c) => c.key === selectedCategory)
       : undefined;
-  const modalCats = rentCats.filter((c) => {
+  const modalCats = (mode === "sale" ? saleCats : rentCats).filter((c) => {
     const f = catFilter.trim();
     if (!f) return true;
     return (
@@ -2973,8 +2990,8 @@ export default function HomePage() {
       const hasQuery = searchQuery.trim().length > 0;
       const matchesCategory =
         selectedCategory === "all"
-          ? hasQuery || onlyFavorites || groupOf(item.category) === mode
-          : item.category === selectedCategory;
+          ? hasQuery || onlyFavorites || modeOf(item) === mode
+          : item.category === selectedCategory && modeOf(item) === mode;
       const matchesGov =
         governorate === "كل المحافظات" || item.governorate === governorate;
       const matchesArea =
@@ -3483,10 +3500,11 @@ export default function HomePage() {
 
           <main className="mx-auto max-w-6xl px-4 pb-12 sm:px-6 sm:pb-16">
             <div className="mb-5 space-y-3 sm:mb-6">
-              <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E4DEC9] bg-white p-1.5 sm:max-w-md">
+              <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#E4DEC9] bg-white p-1.5 sm:max-w-lg">
                 {(
                   [
                     { k: "rent", label: "تأجير", icon: "🏷️", count: rentCount },
+                    { k: "sale", label: "بيع", icon: "💰", count: saleCount },
                     {
                       k: "service",
                       label: "خدمات",
@@ -3524,14 +3542,14 @@ export default function HomePage() {
               </div>
 
               <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
-                {mode === "rent" ? (
+                {mode !== "service" ? (
                   <>
                     <button
                       type="button"
                       onClick={() => pickCategory("all")}
                       className={chipCls(selectedCategory === "all")}
                     >
-                      كل التأجير
+                      {mode === "sale" ? "كل البيع" : "كل التأجير"}
                     </button>
                     {pickedExtra && (
                       <button type="button" className={chipCls(true)}>
@@ -3548,13 +3566,15 @@ export default function HomePage() {
                         <span aria-hidden>{c.icon}</span> {c.label}
                       </button>
                     ))}
-                    <button
-                      type="button"
-                      onClick={() => setShowAllCats(true)}
-                      className="shrink-0 whitespace-nowrap rounded-xl border-2 border-[#1B4332] bg-[#EEF5EB] px-3.5 py-2 text-xs font-extrabold text-[#1B4332] transition hover:bg-[#DFEDE0] sm:text-sm"
-                    >
-                      كل الأقسام ({rentCats.length}) ▾
-                    </button>
+                    {mode !== "sale" && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllCats(true)}
+                        className="shrink-0 whitespace-nowrap rounded-xl border-2 border-[#1B4332] bg-[#EEF5EB] px-3.5 py-2 text-xs font-extrabold text-[#1B4332] transition hover:bg-[#DFEDE0] sm:text-sm"
+                      >
+                        كل الأقسام ({rentCats.length}) ▾
+                      </button>
+                    )}
                   </>
                 ) : (
                   <>
@@ -3731,6 +3751,26 @@ export default function HomePage() {
                   className="mt-4 rounded-xl bg-[#1B4332] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326]"
                 >
                   + أضف أول إعلان
+                </button>
+              </div>
+            ) : filteredListings.length === 0 &&
+              mode === "sale" &&
+              !searchQuery.trim() &&
+              selectedCategory === "all" ? (
+              <div className="rounded-2xl border border-[#E6E0D6] bg-white p-10 text-center">
+                <p className="text-lg font-extrabold text-[#1B4332]">
+                  كن أول من ينشر إعلان بيع في أسيوط
+                </p>
+                <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[#5A6660]">
+                  عندك شقة أو عربية أو جهاز أو فستان للبيع؟ انشر إعلانك
+                  مجانًا وهيظهر لكل الزوار فورًا.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleOpenAddModal}
+                  className="mt-4 rounded-xl bg-[#1B4332] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#143326]"
+                >
+                  + أضف إعلان بيع
                 </button>
               </div>
             ) : filteredListings.length === 0 ? (
