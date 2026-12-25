@@ -72,6 +72,8 @@ type CategoryKey =
   | "all"
   | "realestate"
   | "events"
+  | "gifts"
+  | "repair"
   | "fashion"
   | "photography"
   | "vehicles"
@@ -428,6 +430,7 @@ type DealType = "rent" | "sale";
 // الأقسام اللي بنسمح فيها بالبيع جنب الإيجار
 const SALE_CATEGORIES: RealCategory[] = [
   "realestate",
+  "gifts",
   "vehicles",
   "appliances",
   "fashion",
@@ -453,10 +456,12 @@ const CATEGORIES: {
   { key: "all", label: "الكل" },
   { key: "realestate", label: "عقارات وشقق", group: "rent", icon: "🏠" },
   { key: "events", label: "قاعات ومناسبات", group: "rent", icon: "🏛️" },
+  { key: "gifts", label: "هدايا ومناسبات", group: "rent", icon: "🎁" },
   { key: "fashion", label: "بدل وفساتين", group: "rent", icon: "👗" },
   { key: "photography", label: "خدمات تصوير (مصورين)", group: "service", icon: "📸" },
   { key: "vehicles", label: "سيارات ومركبات", group: "rent", icon: "🚗" },
   { key: "trades", label: "فنيون وحرفيون", group: "service", icon: "🔧" },
+  { key: "repair", label: "صيانة أجهزة وتلفزيونات", group: "service", icon: "📺" },
   { key: "education", label: "خدمات تعليمية (مدرسين)", group: "service", icon: "📚" },
   { key: "legal", label: "خدمات قانونية", group: "service", icon: "⚖️" },
   { key: "medical", label: "خدمات طبية منزلية", group: "service", icon: "👩‍⚕️" },
@@ -863,6 +868,28 @@ const CATEGORY_FORM: Record<RealCategory, CategoryFormConfig> = {
     titlePlaceholder: "مثال: ماكينة قهوة احترافية للإيجار",
     notesPlaceholder: "الموديل، التركيب، الصيانة، التوصيل، مدة العقد...",
   },
+  gifts: {
+    kind: "item",
+    providerLabel: "اسم المعلن / المحل",
+    providerPlaceholder: "مثال: محل ورد وهدايا النيل",
+    areaLabel: "المنطقة / الحي",
+    units: ["جنيه / قطعة", "جنيه / مناسبة", "جنيه / يوم"],
+    titlePlaceholder: "مثال: بوكيه ورد وتغليف هدايا للمناسبات",
+    notesPlaceholder: "الأنواع المتاحة، التغليف، التوصيل، الطلب المسبق، العروض...",
+  },
+  repair: {
+    kind: "person",
+    providerLabel: "اسم الفني / مركز الصيانة",
+    providerPlaceholder: "مثال: مركز النور لصيانة الأجهزة - أستاذ أحمد",
+    specialtyLabel: "نوع الصيانة",
+    specialtyPlaceholder: "مثال: صيانة تلفزيونات وشاشات وغسالات وثلاجات",
+    modesLabel: "طريقة الخدمة",
+    modes: ["زيارة للمنزل", "في الورشة", "ضمان على الصيانة", "طوارئ"],
+    areaLabel: "نطاق التغطية (المنطقة)",
+    units: ["جنيه / زيارة", "جنيه / مقطوعية", "جنيه / ساعة"],
+    titlePlaceholder: "اتركه فارغاً وسنكتبه لك من النوع والاسم",
+    notesPlaceholder: "الأجهزة والماركات، قطع الغيار، الضمان، المواعيد...",
+  },
   marine: {
     kind: "item",
     providerLabel: "اسم المعلن / المالك",
@@ -913,6 +940,8 @@ const CATEGORY_FORM: Record<RealCategory, CategoryFormConfig> = {
 const CATEGORY_HINTS: Partial<Record<RealCategory, string>> = {
   beauty: "ميك اب ميكب ميكاب ماكياج كوافير كوافيرة تسريحة تسريحات شعر حنة تجميل عروسة عروس نيل اظافر بشرة",
   barber: "حلاق حلاقة ذقن شعر صالون رجالي بربر عريس قص",
+  gifts: "هدايا هديه بوكيه ورد تغليف توزيعات سبوع خطوبة عيد ميلاد بالونات تورتة مناسبات",
+  repair: "صيانة تصليح اصلاح تلفزيون تلفزيونات شاشة شاشات غسالة ثلاجة بوتاجاز سخان مروحة ميكروويف اجهزه كهربائية ريسيفر",
   cleaning: "تنظيف نظافة مكافحة حشرات رش تعقيم سجاد كنب خزانات شغالة تلميع",
   moving: "نقل اثاث أثاث عفش ونش سيارة نقل توصيل شحن ربع نقل عمال",
   carservice: "ميكانيكي ميكانيكا غسيل سيارات سمكري كهرباء سيارات ونش انقاذ بنشر زجاج صيانة سيارات",
@@ -1033,6 +1062,9 @@ const SEARCH_SYNONYM_GROUPS: string[][] = [
   ["لابتوب", "laptop", "كمبيوتر", "حاسوب"],
   ["كاميرا", "كاميرات", "camera"],
   ["ثلاجة", "تلاجة", "فريزر", "ديب فريزر"],
+  ["صيانة", "تصليح", "اصلاح", "تصليحات", "فني اجهزة"],
+  ["تلفزيون", "تلفزيونات", "شاشة", "شاشات", "tv", "سمارت"],
+  ["هدية", "هدايا", "بوكيه", "ورد", "تغليف", "توزيعات"],
   ["غسالة", "غسالات"],
 ];
 
